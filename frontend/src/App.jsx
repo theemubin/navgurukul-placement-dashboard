@@ -36,7 +36,6 @@ import StudentJobs from './pages/student/Jobs';
 import StudentApplications from './pages/student/Applications';
 import JobDetails from './pages/student/JobDetails';
 import StudentJobReadiness from './pages/student/JobReadiness';
-import StudentSelfApplications from './pages/student/SelfApplications';
 import AtsResumeChecker from './pages/student/AtsResumeChecker';
 import PostPlacement from './pages/student/PostPlacement';
 import StudentScamDetector from './pages/student/Scamdetector';
@@ -206,7 +205,7 @@ function App() {
         <Route path="jobs/:id" element={<JobDetails />} />
         <Route path="applications" element={<StudentApplications />} />
         <Route path="job-readiness" element={<StudentJobReadiness />} />
-        <Route path="self-applications" element={<StudentSelfApplications />} />
+        <Route path="self-applications/*" element={<Navigate to="/student/applications?view=personal" replace />} />
         <Route path="post-placement-dashboard" element={<PostPlacement />} />
         <Route path="daily-tracker-history" element={<PostPlacement />} />
         <Route path="post-placement" element={<PostPlacement />} />

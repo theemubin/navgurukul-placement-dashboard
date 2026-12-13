@@ -14,6 +14,7 @@ const notificationSchema = new mongoose.Schema({
       'skill_rejected',
       'new_job_posting',
       'application_update',
+      'job_announcement',
       'interview_scheduled',
       'feedback_received',
       'recommendation_received',
@@ -59,6 +60,14 @@ const notificationSchema = new mongoose.Schema({
     },
     id: mongoose.Schema.Types.ObjectId
   },
+  metadata: {
+    // Shared by every copy of one coordinator announcement (used to de-duplicate copies).
+    announcementId: mongoose.Schema.Types.ObjectId,
+    companyName: String,
+    jobTitle: String,
+    jobStatus: String,
+    announcedBy: String
+  },
   isRead: {
     type: Boolean,
     default: false
@@ -92,5 +101,8 @@ const notificationSchema = new mongoose.Schema({
 
 // Index for efficient querying
 notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 });
+notificationSchema.index({ recipient: 1, type: 1, createdAt: -1 });
+// Lets late applicants receive earlier announcements for a job.
+notificationSchema.index({ type: 1, 'relatedEntity.id': 1, createdAt: 1 });
 
 module.exports = mongoose.model('Notification', notificationSchema);

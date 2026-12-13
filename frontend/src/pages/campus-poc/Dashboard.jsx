@@ -12,6 +12,7 @@ import {
   MessageSquare, ClipboardList, Bell, UserPlus, Search
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import CampusJobAnnouncements from './CampusJobAnnouncements';
 
 const JOB_TYPE_OPTIONS = [
   { id: 'full_time', label: 'Full Time' },
@@ -662,6 +663,8 @@ const POCDashboard = () => {
           </Link>
         </div>
       </div>
+
+      <CampusJobAnnouncements />
 
       {/* Compact Status Strip */}
       <div className="flex flex-wrap items-center gap-2 px-1">

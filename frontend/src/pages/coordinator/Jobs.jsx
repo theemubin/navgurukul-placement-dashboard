@@ -613,10 +613,20 @@ const CoordinatorJobs = () => {
     setSendingMessage(true);
     try {
       const response = await jobAPI.sendMessage(messageModal.job._id, message);
+      const { discordFailed, announcementSaved, announcementRecipientCount = 0 } = response.data;
       const threadError = response.data.discord?.threadDelivery?.error;
-      toast.success(threadError
-        ? 'Message sent to available channels; the job thread was unavailable.'
-        : 'Message sent to Discord.');
+      if (discordFailed) {
+        toast(`Discord was unavailable. The update was posted to ${announcementRecipientCount} student dashboard${announcementRecipientCount === 1 ? '' : 's'}.`, { icon: '⚠️' });
+      } else {
+        toast.success(threadError
+          ? 'Message sent to available channels; the job thread was unavailable.'
+          : 'Message sent to Discord.');
+        if (announcementSaved === false) {
+          toast.error('The update could not be posted to student dashboards. Do not resend; Discord already has it.');
+        } else if (announcementRecipientCount > 0) {
+          toast.success(`Posted to ${announcementRecipientCount} student dashboard${announcementRecipientCount === 1 ? '' : 's'}.`);
+        }
+      }
       setMessageModal({ show: false, job: null, recipients: [], loading: false });
       setCoordinatorMessage('');
     } catch (error) {
@@ -1353,7 +1363,7 @@ const CoordinatorJobs = () => {
               <div>
                 <h2 className="text-lg font-bold text-gray-900">Send Message</h2>
                 <p className="text-sm text-gray-500">
-                  Send an update for <span className="font-medium text-gray-700">{messageModal.job?.title}</span> to its current process participants.
+                  Send an update for <span className="font-medium text-gray-700">{messageModal.job?.title}</span> to its current process participants. It will also appear on their dashboards and on their Campus PoCs’ dashboards.
                 </p>
               </div>
               <button onClick={closeMessageModal} disabled={sendingMessage} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="Close message dialog">

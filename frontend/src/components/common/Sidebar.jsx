@@ -84,10 +84,10 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
             { path: '/student', icon: Home, label: 'Dashboard', exact: true },
             { path: '/student/profile', icon: User, label: 'My Profile' },
             { path: '/student/jobs', icon: Briefcase, label: 'Job Listings', badge: eligibleJobsCount },
-            { path: '/student/applications', icon: FileText, label: 'My Applications' },
+            { path: '/student/applications', icon: FileText, label: 'My Applications', applicationView: 'dashboard' },
             { path: '/student/post-placement-dashboard', icon: ClipboardCheck, label: 'Post-Placement', relatedPaths: ['/student/daily-tracker-history', '/student/post-placement'] },
             { path: '/student/job-readiness', icon: Target, label: 'Job Readiness', badge: pendingReadinessCount },
-            { path: '/student/self-applications', icon: ExternalLink, label: 'Self Applications' },
+            { path: '/student/applications?view=personal', icon: ExternalLink, label: 'Self Applications', applicationView: 'personal' },
             { path: '/student/ats-checker', icon: Sparkles, label: 'ATS Resume Checker' },
             { path: '/scam-detector', icon: ShieldCheck, label: 'Scam Detector (Beta)' },
             { path: '/scam-reports', icon: Database, label: 'Scam Reports' }
@@ -212,9 +212,15 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
       <nav className="p-4 space-y-1">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive = item.exact
-            ? location.pathname === item.path
-            : location.pathname.startsWith(item.path) || item.relatedPaths?.some((path) => location.pathname.startsWith(path));
+          const isPersonalApplicationsView = location.pathname === '/student/applications' &&
+            new URLSearchParams(location.search).get('view') === 'personal';
+          const isActive = item.applicationView
+            ? item.applicationView === 'personal'
+              ? isPersonalApplicationsView
+              : location.pathname.startsWith('/student/applications') && !isPersonalApplicationsView
+            : item.exact
+              ? location.pathname === item.path
+              : location.pathname.startsWith(item.path) || item.relatedPaths?.some((path) => location.pathname.startsWith(path));
 
           return (
             <NavLink

@@ -4,6 +4,7 @@ const { body, validationResult } = require('express-validator');
 const Job = require('../models/Job');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
+const { newAnnouncementId, syncJobAnnouncementsSafely } = require('../services/jobAnnouncementService');
 const Settings = require('../models/Settings');
 const Skill = require('../models/Skill');
 const InterestRequest = require('../models/InterestRequest');
@@ -1703,23 +1704,67 @@ router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
 
-    const job = await Job.findById(req.params.id).select('title company coordinator createdBy discordThreadId');
+    const job = await Job.findById(req.params.id).select('title status company coordinator createdBy discordThreadId');
     if (!job) return res.status(404).json({ message: 'Job not found' });
 
     const applications = await getMessageRecipients(job._id);
     const students = applications.map((application) => application.student).filter(Boolean);
     const result = await discordService.sendCoordinatorMessage(job, req.user, students, req.body.message.trim());
 
-    if (result.error && result.deliveries.length === 0) {
-      return res.status(502).json({ message: 'Unable to send Discord message', discord: result });
+    const discordFailed = Boolean(result.error && result.deliveries.length === 0);
+
+    const companyName = job.company?.name || 'Company';
+    const announcedBy = [req.user.firstName, req.user.lastName].filter(Boolean).join(' ') || 'Placement Team';
+    const announcementRecipients = [
+      ...new Set(
+        applications
+          .map((application) => application.student?._id?.toString())
+          .filter(Boolean)
+      )
+    ];
+
+    // The Discord message may already be out, so a failure here must not look like a total
+    // failure to the coordinator (a retry would double-post to Discord).
+    let announcementSaved = true;
+    const announcementId = newAnnouncementId();
+    try {
+      if (announcementRecipients.length > 0) {
+        await Notification.insertMany(announcementRecipients.map((studentId) => ({
+          recipient: studentId,
+          type: 'job_announcement',
+          title: `${companyName}: ${job.title}`,
+          message: req.body.message.trim(),
+          link: `/student/jobs/${job._id}`,
+          relatedEntity: { type: 'job', id: job._id },
+          metadata: {
+            announcementId,
+            companyName,
+            jobTitle: job.title,
+            jobStatus: job.status,
+            announcedBy
+          }
+        })));
+      }
+    } catch (notificationError) {
+      console.error('Failed to save student job announcement:', notificationError);
+      announcementSaved = false;
+    }
+
+    if (discordFailed && !announcementSaved) {
+      return res.status(502).json({ message: 'Unable to send Discord message or save the student announcement', discord: result });
     }
 
     const failedDeliveries = result.deliveries.filter((delivery) => delivery.error);
     res.json({
-      message: failedDeliveries.length > 0
-        ? 'Message delivered to available Discord destinations'
-        : 'Message sent to Discord',
+      message: discordFailed
+        ? 'Discord was unavailable; the update was posted to student dashboards only'
+        : failedDeliveries.length > 0
+          ? 'Message delivered to available Discord destinations'
+          : 'Message sent to Discord',
       recipientCount: result.recipientCount,
+      discordFailed,
+      announcementSaved,
+      announcementRecipientCount: announcementSaved ? announcementRecipients.length : 0,
       discord: result
     });
   } catch (error) {
@@ -1911,6 +1956,7 @@ router.post('/:id/interest', auth, authorize('student'), [
       status: 'interested'
     });
     await interestApplication.save();
+    await syncJobAnnouncementsSafely(req.userId, { jobIds: [jobId] });
 
     // Notify Campus PoC
     const campusPoCs = await User.find({
@@ -2181,6 +2227,7 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
           });
           await newApp.save();
           request.applicationCreated = newApp._id;
+          await syncJobAnnouncementsSafely(request.student._id, { jobIds: [request.job._id] });
         }
       } catch (err) {
         console.error('Error converting/creating application on interest approval:', err);

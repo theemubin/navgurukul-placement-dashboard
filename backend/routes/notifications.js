@@ -1,7 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const Notification = require('../models/Notification');
-const { auth } = require('../middleware/auth');
+const { syncJobAnnouncementsSafely } = require('../services/jobAnnouncementService');
+const { auth, authorize } = require('../middleware/auth');
+const User = require('../models/User');
 
 /**
  * @swagger
@@ -25,6 +27,10 @@ const { auth } = require('../middleware/auth');
  *         schema:
  *           type: string
  *       - in: query
+ *         name: type
+ *         schema:
+ *           type: string
+ *       - in: query
  *         name: page
  *         schema:
  *           type: integer
@@ -38,18 +44,30 @@ const { auth } = require('../middleware/auth');
  */
 router.get('/', auth, async (req, res) => {
   try {
-    const { unread, page = 1, limit = 20 } = req.query;
+    const { unread, type } = req.query;
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
     let query = { recipient: req.userId };
 
     if (unread === 'true') {
       query.isRead = false;
+    }
+    if (typeof type === 'string' && type) {
+      if (!Notification.schema.path('type').enumValues.includes(type)) {
+        return res.status(400).json({ message: 'Invalid notification type' });
+      }
+      query.type = type;
+      // Students who applied after an announcement was sent still get it.
+      if (type === 'job_announcement' && req.user?.role === 'student') {
+        await syncJobAnnouncementsSafely(req.userId);
+      }
     }
 
     const [notifications, total, unreadCount] = await Promise.all([
       Notification.find(query)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(parseInt(limit)),
+        .limit(limit),
       Notification.countDocuments(query),
       Notification.countDocuments({
         recipient: req.userId,
@@ -61,7 +79,7 @@ router.get('/', auth, async (req, res) => {
       notifications,
       unreadCount,
       pagination: {
-        current: parseInt(page),
+        current: page,
         pages: Math.ceil(total / limit),
         total
       }
@@ -85,6 +103,86 @@ router.get('/', auth, async (req, res) => {
  *       200:
  *         description: Unread count
  */
+/**
+ * @swagger
+ * /api/notifications/job-announcements/campus:
+ *   get:
+ *     summary: Job announcements that reached students of the Campus PoC's campuses
+ *     tags: [Notifications]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.get('/job-announcements/campus', auth, authorize('campus_poc'), async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
+    const campusIds = [...new Set([
+      ...(req.user.managedCampuses || []).map((id) => id.toString()),
+      ...(req.user.campus ? [req.user.campus.toString()] : [])
+    ])];
+    if (campusIds.length === 0) return res.json({ announcements: [] });
+
+    const students = await User.find({ role: 'student', campus: { $in: campusIds } })
+      .select('_id firstName lastName')
+      .lean();
+    if (students.length === 0) return res.json({ announcements: [] });
+
+    const studentsById = new Map(students.map((student) => [student._id.toString(), student]));
+
+    // Each student holds their own copy; collapse the copies back into one row per announcement.
+    const grouped = await Notification.aggregate([
+      { $match: { type: 'job_announcement', recipient: { $in: students.map((student) => student._id) } } },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: {
+            $ifNull: [
+              { $toString: '$metadata.announcementId' },
+              {
+                $concat: [
+                  { $toString: '$relatedEntity.id' }, '|',
+                  { $ifNull: ['$metadata.announcedBy', ''] }, '|',
+                  '$message'
+                ]
+              }
+            ]
+          },
+          title: { $first: '$title' },
+          message: { $first: '$message' },
+          jobId: { $first: '$relatedEntity.id' },
+          metadata: { $first: '$metadata' },
+          createdAt: { $min: '$createdAt' },
+          recipients: { $addToSet: '$recipient' }
+        }
+      },
+      { $sort: { createdAt: -1 } },
+      { $limit: limit }
+    ]);
+
+    res.json({
+      announcements: grouped.map((announcement) => ({
+        _id: announcement._id,
+        title: announcement.title,
+        message: announcement.message,
+        jobId: announcement.jobId,
+        link: announcement.jobId ? `/campus-poc/jobs/${announcement.jobId}` : null,
+        metadata: announcement.metadata,
+        createdAt: announcement.createdAt,
+        students: announcement.recipients
+          .map((id) => studentsById.get(id.toString()))
+          .filter(Boolean)
+          .map((student) => ({
+            _id: student._id,
+            name: [student.firstName, student.lastName].filter(Boolean).join(' ') || 'Student'
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      }))
+    });
+  } catch (error) {
+    console.error('Get campus job announcements error:', error);
+    res.status(500).json({ message: 'Unable to load placement announcements' });
+  }
+});
+
 router.get('/unread-count', auth, async (req, res) => {
   try {
     const count = await Notification.countDocuments({

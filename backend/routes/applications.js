@@ -13,6 +13,7 @@ const discordService = require('../services/discordService');
 const { auth, authorize, sameCampus } = require('../middleware/auth');
 const { cacheMiddleware, invalidateCache } = require('../middleware/cache');
 const cacheService = require('../services/redisCacheService');
+const { syncJobAnnouncementsSafely } = require('../services/jobAnnouncementService');
 const { inferEmploymentType, parseDate } = require('../utils/postPlacement');
 const AIService = require('../services/aiService');
 const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
@@ -512,6 +513,7 @@ router.post('/', auth, authorize('student'), [
 
     await application.save();
     await cacheService.invalidateApplicationCache(req.userId);
+    await syncJobAnnouncementsSafely(req.userId, { jobIds: [jobId] });
 
     // Notify coordinators
     const coordinators = await User.find({ role: 'coordinator', isActive: true });

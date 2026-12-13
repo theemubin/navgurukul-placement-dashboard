@@ -461,7 +461,7 @@ router.patch('/:id/verify', auth, authorize('campus_poc', 'coordinator', 'manage
       message: isVerified
         ? `Your application to ${selfApplication.company.name} has been verified by Campus PoC.`
         : `Your application to ${selfApplication.company.name} needs attention. ${verificationNotes || ''}`,
-      link: `/student/self-applications/${selfApplication._id}`,
+      link: `/student/applications?view=personal&selfAppId=${selfApplication._id}`,
       relatedEntity: { type: 'self_application', id: selfApplication._id }
     });
 

@@ -8,6 +8,7 @@ import {
   ShieldCheck, AlertTriangle, Search, Heart, Eye
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import JobAnnouncements from './JobAnnouncements';
 
 const StudentDashboard = () => {
   const [stats, setStats] = useState(null);
@@ -164,22 +165,22 @@ const StudentDashboard = () => {
   }
 
   return (
-    <div className="max-w-[1200px] mx-auto space-y-8 animate-fadeIn pb-12">
+    <div className="mx-auto w-full max-w-[1440px] space-y-6 pb-8 animate-fadeIn">
       {/* ── Welcome Hero Section ── */}
-      <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-gray-900 to-primary-900 p-8 md:p-12 shadow-2xl">
+      <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-gray-900 to-primary-900 p-6 shadow-xl sm:p-8 lg:p-9">
         <div className="absolute top-0 right-0 w-96 h-96 bg-primary-500/10 rounded-full -translate-y-1/2 translate-x-1/2 blur-3xl animate-pulse" />
         <div className="absolute bottom-0 left-0 w-64 h-64 bg-primary-400/10 rounded-full translate-y-1/2 -translate-x-1/2 blur-3xl" />
         
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-8">
-          <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 backdrop-blur-md border border-white/10 text-primary-200 text-[10px] font-black uppercase tracking-[0.2em]">
+        <div className="relative z-10 flex flex-col justify-between gap-6 md:flex-row md:items-center">
+          <div className="space-y-3">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-primary-200 backdrop-blur-md">
               <TrendingUp size={12} /> Live Dashboard
             </div>
             <div>
-              <h1 className="text-4xl md:text-5xl font-black text-white tracking-tight leading-none mb-2">
+              <h1 className="mb-2 text-3xl font-black leading-tight tracking-tight text-white sm:text-4xl">
                 Hello, <span className="text-primary-400">{user?.firstName || 'Student'}</span>!
               </h1>
-              <p className="text-gray-400 text-lg font-medium max-w-md">
+              <p className="max-w-xl text-base font-medium text-gray-300 sm:text-lg">
                 Your career journey is looking promising. You've got {stats?.totalApplications || 0} active {stats?.totalApplications === 1 ? 'application' : 'applications'} in the pipeline.
               </p>
             </div>
@@ -188,20 +189,22 @@ const StudentDashboard = () => {
           {/* Main Action Button */}
           <Link 
             to="/student/jobs" 
-            className="group relative flex items-center gap-4 px-8 py-5 rounded-2xl bg-white text-gray-900 font-black text-lg shadow-xl hover:shadow-primary-500/20 hover:-translate-y-1 transition-all duration-300 overflow-hidden"
+            className="group relative flex w-full items-center justify-between gap-4 overflow-hidden rounded-xl bg-white px-5 py-4 text-base font-black text-gray-900 shadow-lg transition-all duration-300 hover:-translate-y-0.5 hover:shadow-primary-500/20 sm:w-auto sm:px-6"
           >
             <div className="absolute inset-0 bg-primary-600 translate-y-full group-hover:translate-y-0 transition-transform duration-300" />
             <span className="relative z-10 group-hover:text-white transition-colors">Find Your Next Job</span>
-            <div className="relative z-10 w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center group-hover:bg-white/20 group-hover:text-white transition-all">
-              <ArrowRight size={20} />
+            <div className="relative z-10 flex h-9 w-9 items-center justify-center rounded-lg bg-primary-50 text-primary-600 transition-all group-hover:bg-white/20 group-hover:text-white">
+              <ArrowRight size={18} />
             </div>
           </Link>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <JobAnnouncements />
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* ── Stats & Readiness Column (Left) ── */}
-        <div className="lg:col-span-2 space-y-8">
+        <div className="space-y-6 lg:col-span-2">
           
           {/* Job Readiness (Premium implementation) */}
           {jobReadiness && (

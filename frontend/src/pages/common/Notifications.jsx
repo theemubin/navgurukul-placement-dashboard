@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { notificationAPI } from '../../services/api';
 import { LoadingSpinner, EmptyState } from '../../components/common/UIComponents';
-import { Bell, Check, CheckCheck, Trash2, Mail, Briefcase, Award, AlertCircle } from 'lucide-react';
+import { Bell, Check, CheckCheck, Trash2, Mail, Briefcase, Award, AlertCircle, Megaphone } from 'lucide-react';
 import { getNotificationUrl } from '../../utils/notificationUtils';
 import toast from 'react-hot-toast';
 
@@ -77,6 +77,8 @@ const Notifications = () => {
         return <Briefcase className="w-5 h-5" />;
       case 'job_posted':
         return <Briefcase className="w-5 h-5" />;
+      case 'job_announcement':
+        return <Megaphone className="w-5 h-5" />;
       case 'skill_approved':
         return <Award className="w-5 h-5" />;
       case 'skill_rejected':
@@ -94,6 +96,8 @@ const Notifications = () => {
         return 'bg-blue-100 text-blue-600';
       case 'job_posted':
         return 'bg-green-100 text-green-600';
+      case 'job_announcement':
+        return 'bg-primary-100 text-primary-600';
       case 'skill_approved':
         return 'bg-purple-100 text-purple-600';
       case 'skill_rejected':

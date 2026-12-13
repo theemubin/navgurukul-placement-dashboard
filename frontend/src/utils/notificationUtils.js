@@ -1,7 +1,11 @@
 export const getNotificationUrl = (notification, userRole) => {
     if (!notification || !userRole) return null;
 
-    // 1. If a direct link is provided by the backend, use it
+    // 1. If a direct link is provided by the backend, use it.
+    //    Older student self-application links point at a retired route; send them to the personal board.
+    if (notification.link?.startsWith('/student/self-applications')) {
+        return '/student/applications?view=personal';
+    }
     if (notification.link) return notification.link;
 
     // 2. Otherwise, determine path by type and entity
@@ -38,6 +42,9 @@ export const getNotificationUrl = (notification, userRole) => {
         case 'self_application':
         case 'self_application_update':
         case 'self_application_verified':
+            if (userRole === 'student') {
+                return `/student/applications?view=personal${entityId ? `&selfAppId=${entityId}` : ''}`;
+            }
             return `/${rolePath}/self-applications${entityId ? `?appId=${entityId}` : ''}`;
 
         case 'profile_approval_needed':
