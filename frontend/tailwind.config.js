@@ -14,6 +14,11 @@ export default {
   ],
   theme: {
     extend: {
+      screens: {
+        // Height-based breakpoints (laptops with small screens, browser zoom, landscape tablets)
+        short: { raw: '(max-height: 760px)' },
+        tiny: { raw: '(max-height: 620px)' },
+      },
       colors: {
         primary: {
           50: '#eff6ff',

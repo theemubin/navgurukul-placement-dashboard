@@ -167,16 +167,17 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
   return (
     <aside className={`
       fixed inset-y-0 left-0 z-50 w-64 bg-white shadow-lg transform transition-transform duration-300 ease-in-out
+      flex flex-col
       ${isOpen ? 'translate-x-0' : '-translate-x-full'}
       md:translate-x-0
     `}>
       {/* Header */}
-      <div className="flex items-center justify-between h-20 px-4 border-b">
+      <div className="flex items-center justify-between h-20 short:h-14 px-4 border-b shrink-0">
         <div className="flex flex-col items-center gap-1 flex-1">
           <img
             src="/ng-logo-horizontal.avif"
             alt="NavGurukul"
-            className="h-8 w-auto object-contain"
+            className="h-8 short:h-6 w-auto object-contain"
             onError={(e) => e.target.style.display = 'none'}
           />
           <div className="text-center">
@@ -192,7 +193,7 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
       </div>
 
       {/* User info */}
-      <div className="p-4 border-b">
+      <div className="p-4 border-b shrink-0 short:hidden">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center">
             <span className="text-primary-700 font-semibold">
@@ -209,7 +210,7 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
       </div>
 
       {/* Navigation */}
-      <nav className="p-4 space-y-1">
+      <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 short:p-2 space-y-1 short:space-y-0.5">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isPersonalApplicationsView = location.pathname === '/student/applications' &&
@@ -228,7 +229,7 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
               to={item.path}
               onClick={onClose}
               className={`
-                flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors
+                flex items-center justify-between px-3 py-2.5 short:py-1.5 rounded-lg transition-colors
                 ${isActive
                   ? 'bg-primary-50 text-primary-700'
                   : 'text-gray-600 hover:bg-gray-100'
@@ -236,8 +237,8 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
               `}
             >
               <div className="flex items-center gap-3">
-                <Icon className="w-5 h-5" />
-                <span className="font-medium">{item.label}</span>
+                <Icon className="w-5 h-5 short:w-4 short:h-4 shrink-0" />
+                <span className="font-medium short:text-sm">{item.label}</span>
               </div>
               {item.badge > 0 && (
                 <span className="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">
@@ -250,7 +251,7 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
       </nav>
 
       {/* Footer */}
-      <div className="absolute bottom-0 left-0 right-0 p-4 border-t">
+      <div className="shrink-0 p-4 short:p-2 border-t tiny:hidden">
         <p className="text-xs text-gray-400 text-center">
           © 2026 Placement Dashboard
         </p>

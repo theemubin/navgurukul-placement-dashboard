@@ -5,6 +5,7 @@ import { notificationAPI } from '../../services/api';
 import { Menu, Bell, LogOut, ChevronDown, User, MessageCircle, Heart, ShieldCheck } from 'lucide-react';
 import { getNotificationUrl } from '../../utils/notificationUtils';
 import RoleRequestModal from './RoleRequestModal';
+import SystemStatusDot from './SystemStatusDot';
 
 const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
   const { user, logout } = useAuth();
@@ -207,7 +208,10 @@ const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
               </div>
               <div className="hidden md:flex flex-col items-start leading-tight">
                 <span className="text-sm font-bold text-gray-900">{user?.firstName}</span>
-                <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">{user?.role?.replace('_', ' ')}</span>
+                <span className="flex items-center gap-2">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">{user?.role?.replace('_', ' ')}</span>
+                  <SystemStatusDot />
+                </span>
               </div>
               <ChevronDown className="w-4 h-4 text-gray-400 hidden md:block ml-1" />
             </button>

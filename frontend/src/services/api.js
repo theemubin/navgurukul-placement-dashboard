@@ -124,6 +124,12 @@ const cachedCampusesGetter = createCachedGetter(() => api.get('/campuses'), { tt
 const cachedMeGetter = createCachedGetter(() => api.get('/auth/me', { withCredentials: true }), { ttl: 30 * 1000 });
 
 // Auth APIs
+// Same /health endpoint the Login page status checker uses.
+// Short timeout so a dead server shows red quickly.
+export const healthAPI = {
+  getStatus: () => api.get('/health', { timeout: 8000 })
+};
+
 export const authAPI = {
   login: (data) => api.post('/auth/login', data),
   register: (data) => api.post('/auth/register', data),
