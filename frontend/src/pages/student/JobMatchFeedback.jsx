@@ -176,7 +176,7 @@ const FeedbackResult = ({ feedback, onCoach }) => {
       {onCoach && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border border-indigo-200 bg-white">
           <div className="text-xs text-gray-600">
-            <p className="text-sm font-bold text-gray-900 flex items-center gap-2">Start improving your resume <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded" title="Under testing: answers may be uneven. Tell your coordinator if something looks wrong.">Beta</span></p>
+            <p className="text-sm font-bold text-gray-900 flex items-center gap-2">Start improving your resume <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded" title="Under testing: answers may be uneven. Tell your coordinator if something looks wrong.">Under testing</span></p>
             The coach asks you simple questions, one at a time, and helps you find experience you already have. You write the lines yourself. Private to you.
             <span className="block mt-1 text-amber-700">Under testing: the coach may sometimes get things wrong.</span>
           </div>
@@ -380,7 +380,7 @@ const JobMatchFeedback = ({ onAddResume }) => {
       {/* ── Form ── */}
       <div className="lg:col-span-5 space-y-5 bg-white rounded-2xl border border-gray-150 shadow-sm p-5">
         <div>
-          <h2 className="text-lg font-bold text-gray-900">Get feedback for a job</h2>
+          <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">Get feedback for a job <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded align-middle" title="Under testing: results may be uneven. Tell your coordinator if something looks wrong.">Under testing</span></h2>
           <p className="text-xs text-gray-500 mt-1">
             Compare your resume (and cover letter) with a job description. Uses your own Google AI key.
           </p>

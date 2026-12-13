@@ -270,8 +270,9 @@ const AtsResumeChecker = ({ autoOpenUpload = false }) => {
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                 AI-powered · uses your Google AI key
               </div>
-              <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight flex items-center gap-3 flex-wrap">
                 ATS Score
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900 bg-amber-200 px-2 py-0.5 rounded" title="Under testing: scores may change as we improve the checker.">Under testing</span>
               </h2>
               <p className="text-indigo-100 text-sm sm:text-base font-normal leading-relaxed">
                 Check how well applicant tracking systems can read your resume, with an AI review of your bullet points and wording.

@@ -5,8 +5,8 @@ import AtsResumeChecker from './AtsResumeChecker';
 import JobMatchFeedback from './JobMatchFeedback';
 
 const TABS = [
-  { id: 'ats', label: 'ATS Score', icon: Gauge },
-  { id: 'feedback', label: 'Job Match Feedback', icon: Target },
+  { id: 'ats', label: 'ATS Score', icon: Gauge, testing: true },
+  { id: 'feedback', label: 'Job Match Feedback', icon: Target, testing: true },
   { id: 'builder', label: 'Resume Builder', icon: PenLine, soon: true }
 ];
 
@@ -78,6 +78,7 @@ const ResumeCoverLetter = () => {
               >
                 <Icon className="w-4 h-4" />
                 {tab.label}
+                {tab.testing && <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" title="Under testing">Testing</span>}
                 {tab.soon && <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-gray-100 text-gray-400">Soon</span>}
               </button>
             );

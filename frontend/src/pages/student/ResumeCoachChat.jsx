@@ -282,7 +282,7 @@ const ResumeCoachChat = ({ feedback, onClose }) => {
           <div className="min-w-0">
             <h2 id="coach-title" className="text-base font-bold text-gray-900 flex items-center gap-2">
               Resume Coach
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded" title="Under testing: answers may be uneven. Tell your coordinator if something looks wrong.">Beta</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded" title="Under testing: answers may be uneven. Tell your coordinator if something looks wrong.">Under testing</span>
               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
                 <Lock className="w-3 h-3" /> Private to you
               </span>
