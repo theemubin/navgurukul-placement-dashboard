@@ -362,6 +362,31 @@ async function runTests() {
     assert(resultC.overallScore >= 70, `Strong fresher HR resume should score well (got ${resultC.overallScore})`);
   });
 
+  await test('11c. Unusual headings (Student Council, Relevant Coursework) still count as content', async () => {
+    const text = `
+    Sneha Patil
+    sneha.patil@gmail.com | +91 98220 11223
+    Education
+    BBA, Pune University, 2021 - 2024
+    Relevant Coursework
+    Digital Marketing
+    Practiced campaign planning, audience targeting and content strategy using structured worksheets.
+    Student Council
+    Academic Coordinator, 2022 - 2024
+    Coordinated academic activities and peer study sessions across multiple student cohorts.
+    Acted as a liaison between students and instructors to resolve academic bottlenecks.
+    Skills
+    Communication, Leadership, Recruitment
+    `;
+    const parsed = parseResume(text, { fileName: 'Sneha_Patil_Resume.pdf' });
+    assert(parsed.detectedSections.includes('activities'), 'Student Council should be an activities section');
+    assert(parsed.detectedSections.includes('coursework'), 'Relevant Coursework should be detected');
+    assert.strictEqual(parsed.contentLines.length, 3, 'All three descriptive lines should be found');
+    const checks = runAtsChecks(parsed);
+    const verbs = checks.find(c => c.id === 'cnt_action_verbs');
+    assert(verbs.description.includes('2 of 3'), '"Practiced" should not count as a strong action verb');
+  });
+
   await test('11b. Thin, vague resume does not get a good score', async () => {
     const thin = `
     Rahul Kumar

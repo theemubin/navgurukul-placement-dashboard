@@ -13,8 +13,10 @@ const { calculateAtsScore } = require('./scoringEngine');
 
 // 1.1.0: AI review is required and stored (aiInsights).
 // 1.2.0: graded checks with stricter bars + AI rubric blended into the score.
+// 1.3.0: more headings recognised (coursework, student council…), weak lines
+//        come with coaching questions instead of rewrites.
 // Older cached runs are not reused.
-const ANALYSIS_VERSION = '1.2.0';
+const ANALYSIS_VERSION = '1.3.0';
 
 function computeResumeHash(text) {
   const normalized = (text || '').trim().replace(/\s+/g, ' ');

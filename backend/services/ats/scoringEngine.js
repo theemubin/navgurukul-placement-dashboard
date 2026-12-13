@@ -114,7 +114,7 @@ function calculateAtsScore({ parsedResume, checks, aiEnrichment = {} }) {
   // Collect failed check issues
   const issues = [];
   checks.forEach(check => {
-    if (!check.passed) {
+    if (!check.passed && !check.hideIssue) {
       issues.push({
         id: check.id,
         category: check.category,
@@ -127,20 +127,7 @@ function calculateAtsScore({ parsedResume, checks, aiEnrichment = {} }) {
     }
   });
 
-  // Include AI weak bullets into issues if present
-  if (Array.isArray(aiEnrichment.weakBullets)) {
-    aiEnrichment.weakBullets.forEach((wb, idx) => {
-      issues.push({
-        id: `ai_weak_bullet_${idx}`,
-        category: 'experienceQuality',
-        severity: 'suggestion',
-        title: 'Weak bullet point phrasing',
-        description: `Original: "${wb.original}" - ${wb.issue}`,
-        recommendation: `Rewrite to emphasize action & impact.`,
-        example: wb.suggestedRewrite
-      });
-    });
-  }
+  // AI weak lines are shown in their own "AI Review" section, not repeated here.
 
   // Compile final suggestions list
   const suggestions = [];

@@ -133,13 +133,19 @@ const HEADER_PATTERNS = {
   projects: /^(?:key\s+|academic\s+|personal\s+|side\s+|major\s+|minor\s+)?projects?\b/i,
   certifications: /^(?:certifications?|certificates?|licenses|courses|trainings?)\b/i,
   achievements: /^(?:achievements|accomplishments|awards(?:\s*&\s*\w+)?|honou?rs|recognition)\b/i,
-  activities: /^(?:extra[-\s]?curricular(?:\s+activities)?|co[-\s]?curricular(?:\s+activities)?|volunteer(?:ing|\s+experience)?|positions?\s+of\s+responsibility|leadership(?:\s+experience)?|activities)\b/i,
+  activities: /^(?:extra[-\s]?curricular(?:\s+activities)?|co[-\s]?curricular(?:\s+activities)?|volunteer(?:ing|\s+(?:experience|work))?|positions?\s+of\s+responsibility|responsibilities|leadership(?:\s+(?:experience|roles?|&\s*activities))?|student\s+(?:council|leadership|activities|clubs?|body)|clubs?(?:\s*&\s*societies)?|community\s+(?:work|service|involvement)|involvement|social\s+work|activities)\b/i,
+  coursework: /^(?:relevant\s+|key\s+|academic\s+)?(?:coursework|courses\s+(?:taken|completed)|modules|subjects|training\s+programs?|learning\s+modules)\b/i,
   languages: /^languages(?:\s+known)?\b/i,
   other: /^(?:hobbies|interests|personal\s+(?:details|information|info)|declaration|references|strengths)\b/i
 };
 
 // Sections whose lines describe what the candidate did.
-const CONTENT_SECTIONS = ['experience', 'projects', 'activities', 'achievements'];
+const CONTENT_SECTIONS = ['experience', 'projects', 'activities', 'achievements', 'coursework'];
+// Sections where a full sentence still describes work (a coursework line under
+// Education, a role under an unrecognised heading). Skills/languages never do.
+const NON_CONTENT_SECTIONS = ['skills', 'languages', 'other', 'summary'];
+// A sentence that opens with a past-tense verb ("Coordinated", "Practiced", "Led").
+const VERB_OPENER_RE = /^(?:[A-Za-z]+ed|led|built|ran|taught|won|wrote|made|did|set|met|held|drove|grew|sold|cut|gave|took|began|learnt|spoke|found|brought|kept|sent|spent|thought|understood|fought)\b/i;
 const BULLET_RE = /^(?:[•●▪◦■►➢✓\-*–]|\d+[.)])\s*/;
 
 const DATE_RANGE_RE = /\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*)?(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:present|current|till\s+date|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*)?(?:19|20)\d{2})/i;
@@ -296,15 +302,22 @@ function parseResume(rawText, metadata = {}) {
   // anywhere except education, skills, languages and personal details.
   const headersUsable = headersFound;
   let contentLines;
+  // Sentences that start with a verb count wherever they sit, because headings
+  // vary a lot ("Student Council", "Relevant Coursework", a job title).
+  const looksLikeWorkLine = (l) => {
+    const body = l.replace(BULLET_RE, '').trim();
+    return body.split(/\s+/).length >= 6 && VERB_OPENER_RE.test(body);
+  };
   if (headersUsable) {
     contentLines = CONTENT_SECTIONS.flatMap(k => sectionSplit.lines[k] || []);
-    const extraBullets = ['summary', 'certifications']
-      .flatMap(k => sectionSplit.lines[k] || [])
+    const elsewhere = Object.keys(sectionSplit.lines)
+      .filter(k => !CONTENT_SECTIONS.includes(k) && !NON_CONTENT_SECTIONS.includes(k))
+      .flatMap(k => sectionSplit.lines[k])
       .concat(sectionSplit.preamble)
-      .filter(l => BULLET_RE.test(l));
-    contentLines = contentLines.concat(extraBullets);
+      .filter(l => BULLET_RE.test(l) || looksLikeWorkLine(l));
+    contentLines = contentLines.concat(elsewhere);
   } else {
-    contentLines = lines.filter(l => BULLET_RE.test(l));
+    contentLines = lines.filter(l => BULLET_RE.test(l) || looksLikeWorkLine(l));
   }
   contentLines = contentLines
     .map(l => l.replace(BULLET_RE, '').trim())

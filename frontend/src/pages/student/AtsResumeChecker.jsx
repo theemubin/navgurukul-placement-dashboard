@@ -771,12 +771,29 @@ const AtsResumeChecker = ({ autoOpenUpload = false }) => {
                       </h4>
                       {currentAnalysis.aiInsights.weakBullets?.length > 0 && (
                         <div className="space-y-2">
-                          <p className="text-xs font-semibold text-gray-700">Bullet points to strengthen</p>
+                          <p className="text-xs font-semibold text-gray-700">Lines to strengthen</p>
+                          <p className="text-[11px] text-gray-500">
+                            Answer the questions for yourself, then rewrite the line in your own words. Only add details that are true.
+                          </p>
                           {currentAnalysis.aiInsights.weakBullets.map((wb, idx) => (
-                            <div key={idx} className="bg-white border border-gray-150 rounded-xl p-3 text-xs space-y-1.5">
-                              <p className="text-gray-500 line-through decoration-rose-300">{wb.original}</p>
-                              <p className="text-emerald-800 font-medium">→ {wb.suggestedRewrite}</p>
-                              {wb.issue && <p className="text-gray-500 italic">{wb.issue}</p>}
+                            <div key={idx} className="bg-white border border-gray-150 rounded-xl p-3 text-xs space-y-2">
+                              <p className="text-gray-800 font-medium border-l-2 border-rose-300 pl-2">“{wb.original}”</p>
+                              {wb.issue && (
+                                <p className="text-gray-600"><span className="font-semibold text-gray-700">Why it is weak: </span>{wb.issue}</p>
+                              )}
+                              {wb.coachQuestions?.length > 0 && (
+                                <div className="bg-indigo-50/60 border border-indigo-100 rounded-lg p-2.5">
+                                  <p className="font-semibold text-indigo-900 mb-1">Ask yourself</p>
+                                  <ul className="list-disc pl-4 space-y-0.5 text-indigo-900/90">
+                                    {wb.coachQuestions.map((q, qi) => <li key={qi}>{q}</li>)}
+                                  </ul>
+                                </div>
+                              )}
+                              {wb.parallelExample && (
+                                <p className="text-gray-500 whitespace-pre-line">
+                                  <span className="font-semibold text-gray-600">Same idea, different situation: </span>{wb.parallelExample}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>

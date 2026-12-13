@@ -29,7 +29,7 @@ const ACTION_VERBS = [
   'saved', 'sold', 'used', 'utilized', 'utilised', 'worked', 'made', 'did', 'learned', 'learnt'
 ];
 // Openers that say little about what the person did or achieved.
-const WEAK_OPENERS = /^(?:responsible\s+for|worked\s+on|working\s+on|did|made|helped\s+(?:in|with)|involved\s+in|part\s+of|duties\s+(?:included|include)|learned|learnt|i\s+|my\s+|knowledge\s+of|basic\s+knowledge)/i;
+const WEAK_OPENERS = /^(?:responsible\s+for|worked\s+on|working\s+on|did|made|helped\s+(?:in|with)|involved\s+in|part\s+of|duties\s+(?:included|include)|learned|learnt|studied|practi[cs]ed|attended|understood|gained|explored|acquired|familiari[sz]ed|i\s+|my\s+|knowledge\s+of|basic\s+knowledge)\b/i;
 const STRONG_VERB_RE = new RegExp(`^(?:${ACTION_VERBS.filter(v => !['worked', 'made', 'did', 'learned', 'learnt', 'helped', 'used'].includes(v)).join('|')})\\b`, 'i');
 
 const CLICHES = [
@@ -69,6 +69,7 @@ function makeCheck(base, score, passText, failText) {
   const view = passed ? passText : failText;
   return {
     ...base,
+    hideIssue: !!base.hideIssue && !passed,
     score: s,
     passed,
     severity: passed ? null : (s < 0.35 ? (base.severityIfFail || 'warning') : 'suggestion'),
@@ -97,8 +98,13 @@ function runAtsChecks(parsedResume) {
   const lines = (rawText || '').split('\n').map(l => l.trim()).filter(Boolean);
 
   const checks = [];
+  // With no lines describing work, the line-level checks all fail for the same
+  // reason. Score them as 0 but report the cause once (sec_depth).
+  const noLines = contentLines.length === 0;
+  const LINE_CHECKS = ['cnt_quantifiable_impact', 'cnt_action_verbs', 'cnt_repetition', 'exp_outcomes', 'skl_evidence', 'rd_bullet_length'];
   const push = (check) => {
     const { severityIfFail, ...rest } = check;
+    if (noLines && LINE_CHECKS.includes(rest.id)) rest.hideIssue = true;
     checks.push(rest);
   };
 
@@ -137,7 +143,9 @@ function runAtsChecks(parsedResume) {
   ));
 
   // 1.3 Lines that open with a clear action
-  const strongOpeners = contentLines.filter(l => STRONG_VERB_RE.test(l) && !WEAK_OPENERS.test(l));
+  // Any past-tense opener counts ("Acted", "Mobilised"), except learning/duty phrases.
+  const strongOpeners = contentLines.filter(l =>
+    (STRONG_VERB_RE.test(l) || /^[A-Za-z]{3,}ed\b/.test(l)) && !WEAK_OPENERS.test(l) && !/^(?:interested|skilled|experienced|dedicated|motivated)\b/i.test(l));
   const weakOpeners = contentLines.filter(l => WEAK_OPENERS.test(l));
   const verbRatio = contentLines.length ? strongOpeners.length / contentLines.length : 0;
   push(makeCheck(
@@ -177,7 +185,7 @@ function runAtsChecks(parsedResume) {
   const maxRep = Math.max(0, ...Object.values(freq));
   const repetitionOk = contentLines.length >= 3 && maxRep <= Math.max(2, Math.ceil(contentLines.length * 0.3));
   push(makeCheck(
-    { id: 'cnt_repetition', category: 'content', name: 'Varied Line Openers', weight: 3 },
+    { id: 'cnt_repetition', category: 'content', name: 'Varied Line Openers', weight: 3, hideIssue: contentLines.length < 3 },
     contentLines.length < 3 ? 0.3 : repetitionOk ? 1 : 0.4,
     { title: 'Line openers are varied', description: 'Your lines start in different ways.' },
     {
@@ -237,8 +245,10 @@ function runAtsChecks(parsedResume) {
       description: `${contentLines.length} descriptive lines under experience, projects and activities.`
     },
     {
-      title: 'Experience and projects need more detail',
-      description: `Only ${contentLines.length} descriptive line(s) found under experience, projects and activities. Aim for ${depthTarget} or more.`,
+      title: noLines ? 'No lines describing your work were found' : 'Experience and projects need more detail',
+      description: noLines
+        ? 'We could not find any lines that describe what you did (projects, internships, activities). Checks for results, action verbs and skills in use could not run, so they score 0.'
+        : `Only ${contentLines.length} descriptive line(s) found under experience, projects and activities. Aim for ${depthTarget} or more.`,
       recommendation: 'Under each project or role, add 2 to 3 lines: what you did, how, and what came of it.'
     }
   ));
@@ -368,6 +378,7 @@ function runAtsChecks(parsedResume) {
       category: 'experienceQuality',
       name: isFresher ? 'Projects, Internships or Activities' : 'Work Experience',
       weight: 4,
+      hideIssue: !hasExpOrProj, // already reported by sec_essential_sections
       severityIfFail: 'critical'
     },
     entryScore,

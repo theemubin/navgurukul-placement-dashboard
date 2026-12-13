@@ -68,11 +68,19 @@ const RESPONSE_SCHEMA = {
       items: {
         type: S.OBJECT,
         properties: {
-          original: { type: S.STRING },
-          issue: { type: S.STRING },
-          suggestedRewrite: { type: S.STRING }
+          original: { type: S.STRING, description: 'The line copied exactly from the resume' },
+          issue: { type: S.STRING, description: 'Why a recruiter would skip it, in one plain sentence' },
+          coachQuestions: {
+            type: S.ARRAY,
+            items: { type: S.STRING },
+            description: '2 or 3 short questions that help the student recall real details for this line'
+          },
+          parallelExample: {
+            type: S.STRING,
+            description: 'Before -> after for a completely different activity, showing the same kind of fix'
+          }
         },
-        required: ['original', 'issue', 'suggestedRewrite']
+        required: ['original', 'issue', 'coachQuestions', 'parallelExample']
       }
     },
     grammarIssues: {
@@ -124,6 +132,21 @@ CRITICAL INSTRUCTIONS:
 3. Each rubric reason must point to something specific in the resume.
 4. List up to 6 of the weakest bullet lines (copy them exactly), every grammar or spelling error you find,
    and 3 to 5 top suggestions ordered by impact.
+
+COACHING, NOT REWRITING (the student must write their own lines):
+- NEVER write a new version of the student's line, not even partly. Do not suggest wording for it.
+  You do not know the facts (numbers, results, tools), and inventing them would make the resume untrue.
+- For each weak line give 2 or 3 coachQuestions in simple English (short sentences, everyday words)
+  that help the student remember real details they could add. Good questions ask about:
+  how many / how often / for whom; what they actually made or did with their own hands;
+  what changed or who it helped; which tool or method they used.
+  For "Studied / Learned / Practiced" lines, ask whether they ever USED it: an assignment, a project,
+  a college event, a family business, a real person they helped, and what they produced.
+- Never put a guessed answer inside a question (not "Did you help 50 students?").
+- parallelExample: one short before -> after pair about a COMPLETELY DIFFERENT activity
+  (for example a cricket team, a tuition class, a shop, a village event), showing the same kind of fix.
+  It must not share the student's topic, role or key words.
+- topSuggestions: the example field follows the same rule (a different situation, never their own line).
 5. aiSummary: 2 to 3 plain sentences. Say the single biggest thing holding this resume back.
    Do not open with praise if the resume is weak.
 ${RUBRIC_GUIDE}
@@ -173,8 +196,12 @@ function validateAndSanitizeAIOutput(parsed, parsedResume) {
     result.weakBullets = parsed.weakBullets.map(wb => ({
       original: String(wb.original || '').trim(),
       issue: String(wb.issue || '').trim(),
-      suggestedRewrite: String(wb.suggestedRewrite || '').trim()
-    })).filter(wb => wb.original && wb.suggestedRewrite);
+      coachQuestions: (Array.isArray(wb.coachQuestions) ? wb.coachQuestions : [])
+        .map(q => String(q || '').trim())
+        .filter(Boolean)
+        .slice(0, 3),
+      parallelExample: String(wb.parallelExample || '').trim()
+    })).filter(wb => wb.original && (wb.issue || wb.coachQuestions.length));
   }
 
   if (Array.isArray(parsed?.grammarIssues)) {

@@ -158,7 +158,8 @@ const atsAnalysisSchema = new mongoose.Schema({
       experienceDepth: { rating: Number, reason: String },
       skillProof: { rating: Number, reason: String }
     },
-    weakBullets: [{ original: String, issue: String, suggestedRewrite: String, _id: false }],
+    // suggestedRewrite: older reports only. New reports coach with questions instead.
+    weakBullets: [{ original: String, issue: String, coachQuestions: [String], parallelExample: String, suggestedRewrite: String, _id: false }],
     grammarIssues: [{ text: String, suggestion: String, _id: false }],
     generated: { type: Boolean, default: false }
   },
