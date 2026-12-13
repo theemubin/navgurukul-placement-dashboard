@@ -9,15 +9,24 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 const MODEL = 'gemini-2.5-flash';
+// Used when the main model is overloaded or its free-tier quota is used up
+// (quota is counted per model, so the same key often still works here).
+const FALLBACK_MODEL = 'gemini-2.5-flash-lite';
+const BUSY_RETRY_DELAYS_MS = [1500, 4000];
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 function classify(error) {
   const message = error?.message || '';
   if (error instanceof SyntaxError) return { code: 'INVALID_RESPONSE', retry: true };
-  if (/quota|exhausted|429|rate limit/i.test(message)) return { code: 'QUOTA_EXCEEDED', retry: true };
-  if (/api key not valid|invalid api key|api_key_invalid|permission|403|credential/i.test(message)) {
+  const status = Number(error?.status) || Number((message.match(/\[(\d{3})\b/) || [])[1]) || 0;
+  if (status === 429 || /quota|resource.?exhausted|rate limit/i.test(message)) return { code: 'QUOTA_EXCEEDED', retry: true };
+  if (status === 403 || /api key not valid|invalid api key|api_key_invalid|permission denied|credential/i.test(message)) {
     return { code: 'INVALID_API_KEY', retry: true };
   }
-  if (/temporar|unavailable|overloaded|503|500/i.test(message)) return { code: 'SERVICE_UNAVAILABLE', retry: true };
+  if ([500, 502, 503, 504].includes(status) || /temporarily|unavailable|overloaded|try again later|deadline exceeded/i.test(message)) {
+    return { code: 'SERVICE_UNAVAILABLE', retry: true };
+  }
   return { code: 'AI_ERROR', retry: false };
 }
 
@@ -69,29 +78,45 @@ async function generateJson({ keys, prompt, temperature = 0.2, responseSchema, v
 
   let lastError;
   for (const key of usable) {
-    const model = new GoogleGenerativeAI(key).getGenerativeModel({ model: MODEL, generationConfig });
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      let text = '';
-      let finishReason = '';
-      try {
-        const response = await (await model.generateContent(prompt)).response;
-        finishReason = response.candidates?.[0]?.finishReason || '';
-        text = response.text();
-        const parsed = parseJson(text);
-        if (!parsed || typeof parsed !== 'object') throw invalidResponse('AI response is not a JSON object');
-        return validate ? validate(parsed) : parsed;
-      } catch (error) {
-        const invalid = error?.code === 'INVALID_RESPONSE' || error instanceof SyntaxError;
-        const { code, retry } = invalid ? { code: 'INVALID_RESPONSE', retry: true } : classify(error);
-        lastError = new Error(error?.message || 'AI request failed');
-        lastError.code = code;
-        if (invalid) {
-          // Diagnostics only: no prompt or response content (it contains student data).
-          console.warn(`[${label}] Unreadable AI answer (attempt ${attempt}): finishReason=${finishReason || 'n/a'}, length=${text.length}, error=${error?.message}`);
-          if (attempt < 2) continue; // same key, one more try
+    const client = new GoogleGenerativeAI(key);
+    modelLoop:
+    for (const modelName of [MODEL, FALLBACK_MODEL]) {
+      const model = client.getGenerativeModel({ model: modelName, generationConfig });
+      let invalidTries = 0;
+      let busyTries = 0;
+      for (;;) {
+        let text = '';
+        let finishReason = '';
+        try {
+          const response = await (await model.generateContent(prompt)).response;
+          finishReason = response.candidates?.[0]?.finishReason || '';
+          text = response.text();
+          const parsed = parseJson(text);
+          if (!parsed || typeof parsed !== 'object') throw invalidResponse('AI response is not a JSON object');
+          return validate ? validate(parsed) : parsed;
+        } catch (error) {
+          const invalid = error?.code === 'INVALID_RESPONSE' || error instanceof SyntaxError;
+          const { code, retry } = invalid ? { code: 'INVALID_RESPONSE', retry: true } : classify(error);
+          lastError = new Error(error?.message || 'AI request failed');
+          lastError.code = code;
+          if (invalid) {
+            // Diagnostics only: no prompt or response content (it contains student data).
+            console.warn(`[${label}] Unreadable AI answer (${modelName}, try ${invalidTries + 1}): finishReason=${finishReason || 'n/a'}, length=${text.length}, error=${error?.message}`);
+            invalidTries += 1;
+            if (invalidTries < 2) continue; // same model, one more try
+            break modelLoop; // next key
+          }
+          // Google's error text has no student data; log it so failures can be diagnosed.
+          console.warn(`[${label}] AI call failed (${modelName}): code=${code}, status=${error?.status || 'n/a'}, message=${String(error?.message || '').slice(0, 300)}`);
+          if (code === 'SERVICE_UNAVAILABLE' && busyTries < BUSY_RETRY_DELAYS_MS.length) {
+            await sleep(BUSY_RETRY_DELAYS_MS[busyTries]);
+            busyTries += 1;
+            continue; // same model after a short wait
+          }
+          if (code === 'SERVICE_UNAVAILABLE' || code === 'QUOTA_EXCEEDED') break; // try the fallback model
+          if (!retry) throw lastError;
+          break modelLoop; // bad key: next key
         }
-        if (!retry) throw lastError;
-        break; // next key
       }
     }
   }
@@ -119,4 +144,4 @@ function sendAIError(res, error, fallbackMessage = 'AI analysis failed. Please t
   }
 }
 
-module.exports = { generateJson, sendAIError, MODEL };
+module.exports = { generateJson, sendAIError, classify, MODEL, FALLBACK_MODEL, BUSY_RETRY_DELAYS_MS };
