@@ -37,42 +37,54 @@ const atsAnalysisSchema = new mongoose.Schema({
       maxScore: { type: Number, default: 20 },
       percentage: { type: Number, default: 0 },
       passedChecks: { type: Number, default: 0 },
-      totalChecks: { type: Number, default: 0 }
+      totalChecks: { type: Number, default: 0 },
+      ruleScore: { type: Number, default: null },
+      aiRating: { type: Number, default: null }
     },
     sections: {
       score: { type: Number, default: 0 },
       maxScore: { type: Number, default: 15 },
       percentage: { type: Number, default: 0 },
       passedChecks: { type: Number, default: 0 },
-      totalChecks: { type: Number, default: 0 }
+      totalChecks: { type: Number, default: 0 },
+      ruleScore: { type: Number, default: null },
+      aiRating: { type: Number, default: null }
     },
     atsEssentials: {
       score: { type: Number, default: 0 },
       maxScore: { type: Number, default: 20 },
       percentage: { type: Number, default: 0 },
       passedChecks: { type: Number, default: 0 },
-      totalChecks: { type: Number, default: 0 }
+      totalChecks: { type: Number, default: 0 },
+      ruleScore: { type: Number, default: null },
+      aiRating: { type: Number, default: null }
     },
     readability: {
       score: { type: Number, default: 0 },
       maxScore: { type: Number, default: 15 },
       percentage: { type: Number, default: 0 },
       passedChecks: { type: Number, default: 0 },
-      totalChecks: { type: Number, default: 0 }
+      totalChecks: { type: Number, default: 0 },
+      ruleScore: { type: Number, default: null },
+      aiRating: { type: Number, default: null }
     },
     experienceQuality: {
       score: { type: Number, default: 0 },
       maxScore: { type: Number, default: 15 },
       percentage: { type: Number, default: 0 },
       passedChecks: { type: Number, default: 0 },
-      totalChecks: { type: Number, default: 0 }
+      totalChecks: { type: Number, default: 0 },
+      ruleScore: { type: Number, default: null },
+      aiRating: { type: Number, default: null }
     },
     skillEvidence: {
       score: { type: Number, default: 0 },
       maxScore: { type: Number, default: 15 },
       percentage: { type: Number, default: 0 },
       passedChecks: { type: Number, default: 0 },
-      totalChecks: { type: Number, default: 0 }
+      totalChecks: { type: Number, default: 0 },
+      ruleScore: { type: Number, default: null },
+      aiRating: { type: Number, default: null }
     }
   },
   checks: [{
@@ -80,6 +92,7 @@ const atsAnalysisSchema = new mongoose.Schema({
     category: String,
     name: String,
     passed: Boolean,
+    score: Number,
     weight: Number,
     severity: String,
     title: String,
@@ -136,6 +149,18 @@ const atsAnalysisSchema = new mongoose.Schema({
     certificationsCount: { type: Number, default: 0 },
     wordCount: { type: Number, default: 0 },
     charCount: { type: Number, default: 0 }
+  },
+  aiInsights: {
+    summary: { type: String, default: '' },
+    rubric: {
+      impact: { rating: Number, reason: String },
+      clarity: { rating: Number, reason: String },
+      experienceDepth: { rating: Number, reason: String },
+      skillProof: { rating: Number, reason: String }
+    },
+    weakBullets: [{ original: String, issue: String, suggestedRewrite: String, _id: false }],
+    grammarIssues: [{ text: String, suggestion: String, _id: false }],
+    generated: { type: Boolean, default: false }
   },
   parserMetadata: {
     textLength: { type: Number, default: 0 },

@@ -34,6 +34,7 @@ async function resolveAIKeysForUser(userId) {
 
   return {
     keys: combinedKeys,
+    userKeys,
     aiEnabled: settings.aiConfig?.enabled !== false,
     hasUserKeys: userKeys.length > 0,
     hasGlobalKeys: globalKeys.length > 0,

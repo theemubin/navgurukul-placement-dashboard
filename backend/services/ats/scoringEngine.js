@@ -3,29 +3,51 @@
  * Deterministic scoring engine that computes overall & category scores from structured check results.
  * 
  * Rules:
- * - AI does NOT set the score.
- * - Score is calculated deterministically from check weights.
+ * - AI does NOT pick the score. When an AI review is present, its rubric
+ *   ratings (1 to 5 against fixed anchors) are blended with the rule checks
+ *   in four categories; the arithmetic stays here.
+ * - Checks give partial credit (check.score from 0 to 1).
  * - Freshers & non-technical candidates are scored fairly without unfair penalties.
  */
 
+// Rubric rating -> share of the category. 3 is "plain but clear", not "good".
+const RATING_VALUE = { 1: 0.1, 2: 0.35, 3: 0.6, 4: 0.8, 5: 1 };
+// Which rubric dimension feeds which category.
+const RUBRIC_CATEGORY = {
+  impact: 'content',
+  clarity: 'readability',
+  experienceDepth: 'experienceQuality',
+  skillProof: 'skillEvidence'
+};
+const AI_SHARE = 0.5;
+
+// Most weight sits on substance (what the lines say). Contact details and
+// section headers are basics almost everyone has, so they carry less.
 const CATEGORY_CONFIG = {
   experienced: {
-    content: { maxScore: 20, label: 'Content Quality & Impact' },
-    sections: { maxScore: 15, label: 'Essential Sections' },
-    atsEssentials: { maxScore: 20, label: 'ATS Formatting & Essentials' },
-    readability: { maxScore: 15, label: 'Readability & Layout' },
-    experienceQuality: { maxScore: 15, label: 'Experience Quality & Metrics' },
+    content: { maxScore: 25, label: 'Content Quality & Impact' },
+    sections: { maxScore: 10, label: 'Essential Sections' },
+    atsEssentials: { maxScore: 15, label: 'ATS Formatting & Essentials' },
+    readability: { maxScore: 10, label: 'Readability & Layout' },
+    experienceQuality: { maxScore: 25, label: 'Experience Quality & Metrics' },
     skillEvidence: { maxScore: 15, label: 'Skill Evidence & Context' }
   },
   fresher: {
     content: { maxScore: 25, label: 'Content Quality & Impact' },
-    sections: { maxScore: 15, label: 'Essential Sections' },
-    atsEssentials: { maxScore: 20, label: 'ATS Formatting & Essentials' },
+    sections: { maxScore: 10, label: 'Essential Sections' },
+    atsEssentials: { maxScore: 15, label: 'ATS Formatting & Essentials' },
     readability: { maxScore: 15, label: 'Readability & Layout' },
-    experienceQuality: { maxScore: 10, label: 'Project & Academic History' },
+    experienceQuality: { maxScore: 20, label: 'Project & Academic History' },
     skillEvidence: { maxScore: 15, label: 'Skill Evidence & Context' }
   }
 };
+
+// A resume with very little text cannot score well however tidy it is.
+function lengthCap(wordCount) {
+  if (wordCount < 100) return 45;
+  if (wordCount < 150) return 60;
+  return 100;
+}
 
 function calculateAtsScore({ parsedResume, checks, aiEnrichment = {} }) {
   const config = parsedResume.isFresher ? CATEGORY_CONFIG.fresher : CATEGORY_CONFIG.experienced;
@@ -58,14 +80,18 @@ function calculateAtsScore({ parsedResume, checks, aiEnrichment = {} }) {
     let passedCount = 0;
 
     catChecks.forEach(check => {
+      const credit = typeof check.score === 'number' ? check.score : (check.passed ? 1 : 0);
       totalPossibleWeight += check.weight;
-      if (check.passed) {
-        passedWeight += check.weight;
-        passedCount++;
-      }
+      passedWeight += check.weight * credit;
+      if (check.passed) passedCount++;
     });
 
-    const ratio = totalPossibleWeight > 0 ? passedWeight / totalPossibleWeight : 1;
+    const ruleRatio = totalPossibleWeight > 0 ? passedWeight / totalPossibleWeight : 0;
+    const rubricKey = Object.keys(RUBRIC_CATEGORY).find(k => RUBRIC_CATEGORY[k] === catKey);
+    const rating = rubricKey ? aiEnrichment.rubric?.[rubricKey]?.rating : null;
+    const ratio = RATING_VALUE[rating] != null
+      ? (1 - AI_SHARE) * ruleRatio + AI_SHARE * RATING_VALUE[rating]
+      : ruleRatio;
     const catScore = Math.round(ratio * catConfig.maxScore);
     const catPercentage = Math.round(ratio * 100);
 
@@ -76,11 +102,14 @@ function calculateAtsScore({ parsedResume, checks, aiEnrichment = {} }) {
       maxScore: catConfig.maxScore,
       percentage: catPercentage,
       passedChecks: passedCount,
-      totalChecks: catChecks.length
+      totalChecks: catChecks.length,
+      ruleScore: Math.round(ruleRatio * 100),
+      aiRating: RATING_VALUE[rating] != null ? rating : null
     };
   });
 
-  const overallScore = Math.min(100, Math.max(0, Math.round(totalComputedScore)));
+  const cap = lengthCap(parsedResume.wordCount || 0);
+  const overallScore = Math.min(cap, Math.max(0, Math.round(totalComputedScore)));
 
   // Collect failed check issues
   const issues = [];
@@ -138,8 +167,21 @@ function calculateAtsScore({ parsedResume, checks, aiEnrichment = {} }) {
     });
   }
 
+  if (cap < 100 && totalComputedScore > cap) {
+    issues.unshift({
+      id: 'score_length_cap',
+      category: 'readability',
+      severity: 'critical',
+      title: `Score capped at ${cap}: resume has too little content`,
+      description: `Only ${parsedResume.wordCount} words were read. A recruiter cannot judge your skills from this much.`,
+      recommendation: 'Describe your projects, internships, volunteering and college activities in 2 to 3 lines each.',
+      example: ''
+    });
+  }
+
   return {
     overallScore,
+    scoreCap: cap < 100 ? cap : null,
     categories: categoriesResult,
     issues,
     suggestions,
@@ -162,5 +204,8 @@ function calculateAtsScore({ parsedResume, checks, aiEnrichment = {} }) {
 
 module.exports = {
   calculateAtsScore,
-  CATEGORY_CONFIG
+  CATEGORY_CONFIG,
+  lengthCap,
+  RATING_VALUE,
+  RUBRIC_CATEGORY
 };

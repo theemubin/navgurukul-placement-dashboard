@@ -544,7 +544,23 @@ export const atsAPI = {
   getResumes: () => api.get('/ats/resumes'),
   analyze: (resumeId, forceRefresh = false) => api.post('/ats/analyze', { resumeId, forceRefresh }),
   getAnalysis: (resumeId) => api.get(`/ats/resume/${resumeId}`),
-  getHistory: (resumeId) => api.get(`/ats/resume/${resumeId}/history`)
+  getHistory: (resumeId) => api.get(`/ats/resume/${resumeId}/history`),
+  // Job-description feedback
+  getJobsForFeedback: () => api.get('/ats/jobs'),
+  // formData: resumeId + (jobId | jdText) + optional coverLetterText / coverLetterFile
+  requestFeedback: (formData) => api.post('/ats/feedback', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000
+  }),
+  getFeedbackHistory: (params) => api.get('/ats/feedback', { params }),
+  getFeedback: (id) => api.get(`/ats/feedback/${id}`),
+  deleteFeedback: (id) => api.delete(`/ats/feedback/${id}`),
+  // Socratic resume coach (private to the student)
+  openCoachSession: (feedbackId, { restart = false } = {}) =>
+    api.post('/ats/coach/sessions', { feedbackId, restart }, { timeout: 90000 }),
+  getCoachSession: (id) => api.get(`/ats/coach/sessions/${id}`),
+  sendCoachMessage: (id, content) =>
+    api.post(`/ats/coach/sessions/${id}/messages`, { content }, { timeout: 90000 })
 };
 
 // Utilities

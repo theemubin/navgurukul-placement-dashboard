@@ -86,10 +86,13 @@ function extractContactInfo(text) {
   if (emailMatch) contact.email = emailMatch[0].toLowerCase();
 
   // Phone regex
-  const phoneMatch = text.match(/(?:\+?\d{1,3}[\s.-]?)?\(?\d{3,5}\)?[\s.-]?\d{3,5}[\s.-]?\d{3,4}/);
-  if (phoneMatch && phoneMatch[0].replace(/\D/g, '').length >= 10) {
-    contact.phone = phoneMatch[0].trim();
-  }
+  // Handles "+91 98765 43210", "98765-43210", "(022) 2345 6789"; skips year ranges.
+  const phoneCandidates = text.match(/\+?\(?\d[\d\s().-]{8,16}\d/g) || [];
+  const phone = phoneCandidates.find(c => {
+    const digits = c.replace(/\D/g, '').length;
+    return digits >= 10 && digits <= 13 && !/(?:19|20)\d{2}\s*[-–]\s*(?:19|20)\d{2}/.test(c);
+  });
+  if (phone) contact.phone = phone.trim();
 
   // LinkedIn
   const linkedinMatch = text.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[a-zA-Z0-9_-]+/i);
@@ -100,9 +103,11 @@ function extractContactInfo(text) {
   if (githubMatch) contact.github = githubMatch[0];
 
   // Portfolio / Website
-  const websiteMatch = text.match(/(?:https?:\/\/)?(?:www\.)?[a-zA-Z0-9-]+\.(?:com|io|me|dev|org|net)(?:\/[^\s]*)?/gi);
+  // Remove email addresses first, otherwise "gmail.com" counts as a portfolio.
+  const withoutEmails = text.replace(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, ' ');
+  const websiteMatch = withoutEmails.match(/(?:https?:\/\/)?(?:www\.)?[a-zA-Z0-9-]+\.(?:com|io|me|dev|org|net|in|app|site)(?:\/[^\s]*)?/gi);
   if (websiteMatch) {
-    const portfolio = websiteMatch.find(url => !url.includes('linkedin.com') && !url.includes('github.com'));
+    const portfolio = websiteMatch.find(url => !/linkedin\.com|github\.com|(?:gmail|yahoo|outlook|hotmail|rediffmail|icloud)\./i.test(url));
     if (portfolio) contact.portfolio = portfolio;
   }
 
@@ -116,6 +121,65 @@ function extractContactInfo(text) {
   }
 
   return contact;
+}
+
+// Section headers, matched against short lines only so a word like
+// "experience" inside a sentence does not count as a section.
+const HEADER_PATTERNS = {
+  summary: /^(?:professional\s+|career\s+|personal\s+)?(?:summary|profile|about\s+me|objective|executive\s+summary)\b/i,
+  experience: /^(?:work\s+|professional\s+|relevant\s+)?(?:experience|employment(?:\s+history)?|work\s+history|internships?|training\s*&?\s*internships?)\b/i,
+  education: /^(?:education(?:al)?(?:\s+(?:details|qualifications?|background))?|academic(?:\s+(?:background|details|qualifications?))?|qualifications?)\b/i,
+  skills: /^(?:technical\s+|key\s+|core\s+|professional\s+|soft\s+|functional\s+)?(?:skills|competencies|areas\s+of\s+expertise|tools(?:\s*&\s*technologies)?)\b/i,
+  projects: /^(?:key\s+|academic\s+|personal\s+|side\s+|major\s+|minor\s+)?projects?\b/i,
+  certifications: /^(?:certifications?|certificates?|licenses|courses|trainings?)\b/i,
+  achievements: /^(?:achievements|accomplishments|awards(?:\s*&\s*\w+)?|honou?rs|recognition)\b/i,
+  activities: /^(?:extra[-\s]?curricular(?:\s+activities)?|co[-\s]?curricular(?:\s+activities)?|volunteer(?:ing|\s+experience)?|positions?\s+of\s+responsibility|leadership(?:\s+experience)?|activities)\b/i,
+  languages: /^languages(?:\s+known)?\b/i,
+  other: /^(?:hobbies|interests|personal\s+(?:details|information|info)|declaration|references|strengths)\b/i
+};
+
+// Sections whose lines describe what the candidate did.
+const CONTENT_SECTIONS = ['experience', 'projects', 'activities', 'achievements'];
+const BULLET_RE = /^(?:[•●▪◦■►➢✓\-*–]|\d+[.)])\s*/;
+
+const DATE_RANGE_RE = /\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*)?(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:present|current|till\s+date|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*)?(?:19|20)\d{2})/i;
+
+function headerKey(line) {
+  const t = line.replace(/[:\-–|•]+\s*$/, '').trim();
+  if (!t || t.length > 45 || t.split(/\s+/).length > 5) return null;
+  for (const [key, re] of Object.entries(HEADER_PATTERNS)) {
+    if (re.test(t)) return key;
+  }
+  return null;
+}
+
+/**
+ * Split resume lines by section header. Lines that continue a wrapped
+ * sentence (start in lowercase) are joined to the previous line.
+ * Returns { found: [keys], lines: { key: [line] }, preamble: [line] }.
+ */
+function splitSections(text) {
+  const result = { found: [], lines: {}, preamble: [] };
+  let current = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const key = headerKey(line);
+    if (key) {
+      current = key;
+      if (!result.found.includes(key)) result.found.push(key);
+      result.lines[key] = result.lines[key] || [];
+      continue;
+    }
+    const bucket = current ? result.lines[current] : result.preamble;
+    const prev = bucket[bucket.length - 1];
+    if (prev && /^[a-z(]/.test(line) && !BULLET_RE.test(line)) {
+      bucket[bucket.length - 1] = `${prev} ${line}`;
+    } else {
+      bucket.push(line);
+    }
+  }
+  return result;
 }
 
 function detectSections(text) {
@@ -215,17 +279,44 @@ function parseResume(rawText, metadata = {}) {
   const charCount = text ? text.length : 0;
 
   const contact = extractContactInfo(text);
-  const detectedSectionsList = detectSections(text);
+  const sectionSplit = splitSections(text);
+  const headersFound = sectionSplit.found.filter(k => k !== 'other').length >= 2;
+  // Prefer real headers; fall back to keyword search when the PDF text lost its line breaks.
+  const detectedSectionsList = headersFound
+    ? sectionSplit.found.filter(k => k !== 'other')
+    : detectSections(text);
   const detectedDomain = detectDomain(text);
   const skillsList = detectSkills(text);
 
   // Estimate experience & projects count by bullet line heuristics
   const lines = text.split('\n').map(l => l.trim());
-  const bulletLines = lines.filter(l => /^[\bullet\-*•]\s+|^\d+\.\s+/.test(l));
+  const bulletLines = lines.filter(l => BULLET_RE.test(l) && l.replace(BULLET_RE, '').length > 0);
+
+  // Lines that describe what the candidate did: content sections, plus bullets
+  // anywhere except education, skills, languages and personal details.
+  const headersUsable = headersFound;
+  let contentLines;
+  if (headersUsable) {
+    contentLines = CONTENT_SECTIONS.flatMap(k => sectionSplit.lines[k] || []);
+    const extraBullets = ['summary', 'certifications']
+      .flatMap(k => sectionSplit.lines[k] || [])
+      .concat(sectionSplit.preamble)
+      .filter(l => BULLET_RE.test(l));
+    contentLines = contentLines.concat(extraBullets);
+  } else {
+    contentLines = lines.filter(l => BULLET_RE.test(l));
+  }
+  contentLines = contentLines
+    .map(l => l.replace(BULLET_RE, '').trim())
+    .filter(l => l.split(/\s+/).length >= 4);
 
   // Count experience blocks by date pattern matches
   const dateRanges = text.match(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)?\.?\s*\d{4}\s*(?:-|–|to)\s*(?:present|\d{4}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec\.?\s*\d{4})?/gi) || [];
-  const experienceCount = Math.max(0, dateRanges.length > 0 ? Math.floor(dateRanges.length / 2) : 0);
+  // With real headers, only date ranges under Experience count as jobs
+  // (project, activity and education dates do not make someone experienced).
+  const experienceCount = headersFound
+    ? (sectionSplit.lines.experience || []).join('\n').match(new RegExp(DATE_RANGE_RE.source, 'gi'))?.length || 0
+    : Math.max(0, dateRanges.length > 0 ? Math.floor(dateRanges.length / 2) : 0);
   const projectsCount = (text.match(/\b(project|built|created|designed|developed)\b/gi) || []).length > 2 ? 1 : 0;
   const isFresher = detectFresher(text, experienceCount);
 
@@ -241,6 +332,9 @@ function parseResume(rawText, metadata = {}) {
     experienceCount,
     projectsCount,
     bulletLinesCount: bulletLines.length,
+    contentLines,
+    sectionLines: sectionSplit.lines,
+    headersDetected: headersUsable,
     metadata
   };
 }
@@ -250,6 +344,7 @@ module.exports = {
   normalizeWhitespace,
   extractContactInfo,
   detectSections,
+  splitSections,
   detectDomain,
   detectFresher,
   detectSkills

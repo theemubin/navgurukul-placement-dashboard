@@ -320,13 +320,68 @@ async function runTests() {
   // Additional Test 11: Non-technical HR & Fresher Scoring Fairness
   // ----------------------------------------------------
   await test('11. Non-technical HR & Fresher Scoring Fairness', async () => {
-    const parsedC = parseResume(resumeTextC, { fileName: 'Ananya_HR_Fresher.pdf' });
-    const checksC = runAtsChecks(parsedC);
-    const resultC = calculateAtsScore({ parsedResume: parsedC, checks: checksC });
+    // A complete, specific HR fresher resume with no paid job should still score well.
+    const hrFresher = `
+    Ananya Roy
+    Email: ananya.roy@gmail.com | Phone: +91 9123456789 | LinkedIn: linkedin.com/in/ananyaroy
+
+    Career Objective:
+    HR graduate focused on talent acquisition and employee engagement. Ran a 150-student campus hiring drive and screened 200+ applications as a placement cell volunteer.
+
+    Skills:
+    Recruitment, Sourcing, Screening, Onboarding, HRIS, Communication, Excel, Conflict Resolution
+
+    Academic Projects:
+    Campus Recruitment Drive Project (Jan 2023 - Mar 2023)
+    - Coordinated a campus hiring event for 150+ students with 6 visiting companies
+    - Built an Excel tracker for applicant schedules, reducing interview clashes to zero
+    - Screened 200+ applications against role criteria and shortlisted 60 candidates
+
+    Employee Engagement Survey (Aug 2022 - Oct 2022)
+    - Designed a 20-question survey on hostel staff satisfaction and collected 85 responses
+    - Analyzed results in Excel and presented 3 recommendations to the warden, 2 of which were adopted
+
+    Activities:
+    Placement Cell Volunteer (2022 - 2023)
+    - Organised 4 mock interview days for 120 juniors, improving their interview readiness
+    - Handled onboarding of 15 new volunteers, preparing a one-page guide used by later batches
+    - Resolved scheduling conflicts between students and recruiters during peak placement weeks
+
+    Education:
+    BBA in Human Resources, City College (2020 - 2023), CGPA 7.8
+    Class 12, State Board (2020)
+
+    Languages:
+    English, Hindi, Bengali
+    `;
+    const parsedC = parseResume(hrFresher, { fileName: 'Ananya_Roy_Resume.pdf' });
+    const resultC = calculateAtsScore({ parsedResume: parsedC, checks: runAtsChecks(parsedC) });
 
     assert.strictEqual(parsedC.detectedDomain, 'HR');
     assert.strictEqual(parsedC.isFresher, true);
-    assert(resultC.overallScore >= 50, 'Fresher HR candidate should receive a fair score');
+    assert(resultC.overallScore >= 70, `Strong fresher HR resume should score well (got ${resultC.overallScore})`);
+  });
+
+  await test('11b. Thin, vague resume does not get a good score', async () => {
+    const thin = `
+    Rahul Kumar
+    rahul123@gmail.com | 9876543210
+    Career Objective
+    To work in a reputed company where I can use my skills and grow.
+    Education
+    B.A. 2023 Delhi University 65%
+    Skills
+    Communication, Teamwork, Leadership, Excel, Hard working
+    Projects
+    - Made a website project in HTML and CSS
+    - Did a project on marketing
+    Experience
+    - Responsible for helping in events at college 2022
+    `;
+    const parsed = parseResume(thin, { fileName: 'resume.pdf' });
+    const result = calculateAtsScore({ parsedResume: parsed, checks: runAtsChecks(parsed) });
+    assert(result.overallScore < 50, `Thin resume should score below 50 (got ${result.overallScore})`);
+    assert.strictEqual(parsed.contact.portfolio, '', 'Email domain must not count as a portfolio link');
   });
 
   // ----------------------------------------------------

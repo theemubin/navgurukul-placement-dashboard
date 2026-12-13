@@ -11,14 +11,17 @@ const { runAtsChecks } = require('./checkRules');
 const { enrichWithAI } = require('./aiEnricher');
 const { calculateAtsScore } = require('./scoringEngine');
 
-const ANALYSIS_VERSION = '1.0.0';
+// 1.1.0: AI review is required and stored (aiInsights).
+// 1.2.0: graded checks with stricter bars + AI rubric blended into the score.
+// Older cached runs are not reused.
+const ANALYSIS_VERSION = '1.2.0';
 
 function computeResumeHash(text) {
   const normalized = (text || '').trim().replace(/\s+/g, ' ');
   return crypto.createHash('md5').update(normalized + '_' + ANALYSIS_VERSION).digest('hex');
 }
 
-async function analyzeResume({ studentId, resumeId, rawText, metadata = {}, aiKeys = [], forceRefresh = false }) {
+async function analyzeResume({ studentId, resumeId, rawText, metadata = {}, aiKeys = [], forceRefresh = false, requireAI = false }) {
   if (!studentId) {
     throw new Error('Student ID is required');
   }
@@ -59,12 +62,17 @@ async function analyzeResume({ studentId, resumeId, rawText, metadata = {}, aiKe
   // Step 2: Run deterministic check rules
   const checkResults = runAtsChecks(parsedResume);
 
-  // Step 3: Run AI enrichment (non-blocking fallback on error)
+  // Step 3: AI review. With requireAI, errors propagate so the caller can ask
+  // for a key or report the failure; otherwise fall back to rules only.
   let aiEnrichment = {};
-  try {
-    aiEnrichment = await enrichWithAI({ keys: aiKeys, parsedResume });
-  } catch (aiErr) {
-    console.warn('[ATSService] AI enrichment warning (continuing with deterministic scoring):', aiErr.message);
+  if (requireAI) {
+    aiEnrichment = await enrichWithAI({ keys: aiKeys, parsedResume, strict: true });
+  } else {
+    try {
+      aiEnrichment = await enrichWithAI({ keys: aiKeys, parsedResume });
+    } catch (aiErr) {
+      console.warn('[ATSService] AI enrichment warning (continuing with deterministic scoring):', aiErr.message);
+    }
   }
 
   // Step 4: Calculate deterministic scores
@@ -88,6 +96,7 @@ async function analyzeResume({ studentId, resumeId, rawText, metadata = {}, aiKe
       category: c.category,
       name: c.name,
       passed: c.passed,
+      score: c.score,
       weight: c.weight,
       severity: c.severity,
       title: c.title,
@@ -100,6 +109,13 @@ async function analyzeResume({ studentId, resumeId, rawText, metadata = {}, aiKe
     detectedSections: scoreResult.detectedSections,
     detectedSkills: scoreResult.detectedSkills,
     normalizedResume: scoreResult.normalizedResume,
+    aiInsights: {
+      summary: aiEnrichment.aiSummary || '',
+      rubric: aiEnrichment.rubric || {},
+      weakBullets: (aiEnrichment.weakBullets || []).slice(0, 10),
+      grammarIssues: (aiEnrichment.grammarIssues || []).slice(0, 15),
+      generated: requireAI
+    },
     parserMetadata: {
       textLength: rawText.length,
       isAccessible: metadata.isAccessible !== false,

@@ -8,8 +8,9 @@ import {
   Clock, History
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import AIKeyModal from '../../components/common/AIKeyModal';
 
-const AtsResumeChecker = () => {
+const AtsResumeChecker = ({ autoOpenUpload = false }) => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialResumeId = searchParams.get('resume');
@@ -26,7 +27,7 @@ const AtsResumeChecker = () => {
   const [selectedHistoryId, setSelectedHistoryId] = useState(null); // Selected historical analysis ID in modal
 
   // Upload modal state
-  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(autoOpenUpload);
   const [uploadRole, setUploadRole] = useState('');
   const [uploadFile, setUploadFile] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -35,6 +36,8 @@ const AtsResumeChecker = () => {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const [invalidResumeRequested, setInvalidResumeRequested] = useState(false);
+  // "Add your AI key" prompt; retry re-runs the check that needed the key.
+  const [aiKeyModal, setAiKeyModal] = useState({ open: false, reason: 'missing', retry: null });
 
   const [resumesList, setResumesList] = useState([]);
   const [loadingResumes, setLoadingResumes] = useState(true);
@@ -155,6 +158,16 @@ const AtsResumeChecker = () => {
       }
     } catch (err) {
       console.error('ATS audit error:', err);
+      const code = err.response?.data?.code;
+      if (code === 'AI_KEY_REQUIRED' || code === 'AI_KEY_INVALID') {
+        toast.dismiss(checkToast);
+        setAiKeyModal({
+          open: true,
+          reason: code === 'AI_KEY_INVALID' ? 'invalid' : 'missing',
+          retry: () => handleCheckAts(resumeItem, forceRefresh)
+        });
+        return;
+      }
       const msg = err.response?.data?.message || 'Failed to complete ATS audit';
       toast.error(msg, { id: checkToast });
     } finally {
@@ -246,8 +259,8 @@ const AtsResumeChecker = () => {
   const currentResumeAts = activeReportResume?.resumeAts;
 
   return (
-    <div className="min-h-screen bg-gray-50/50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-8">
+    <div>
+      <div className="space-y-8">
         {/* Header Banner */}
         <div className="bg-gradient-to-r from-indigo-700 via-indigo-800 to-purple-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
           <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
@@ -255,13 +268,13 @@ const AtsResumeChecker = () => {
             <div className="space-y-2 max-w-2xl">
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/15 backdrop-blur-md rounded-full text-xs font-bold uppercase tracking-wider text-indigo-100 border border-white/20">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                Standalone ATS Resume Checker
+                AI-powered · uses your Google AI key
               </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-                ATS Resume Checker
-              </h1>
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
+                ATS Score
+              </h2>
               <p className="text-indigo-100 text-sm sm:text-base font-normal leading-relaxed">
-                Check your resumes for ATS compatibility and get actionable suggestions to improve them.
+                Check how well applicant tracking systems can read your resume, with an AI review of your bullet points and wording.
               </p>
             </div>
 
@@ -657,7 +670,7 @@ const AtsResumeChecker = () => {
                           {currentAnalysis?.overallScore >= 80 ? 'Excellent ATS Score!' : currentAnalysis?.overallScore >= 60 ? 'Good ATS Score' : 'Action Required for ATS Optimization'}
                         </h4>
                         <p className="text-xs text-gray-600 leading-relaxed max-w-md">
-                          {currentAnalysis?.suggestions?.[0]?.suggestion || currentResumeAts?.atsSummary || 'Report reflects independent analysis for this specific resume.'}
+                          {currentAnalysis?.aiInsights?.summary || currentAnalysis?.suggestions?.[0]?.suggestion || currentResumeAts?.atsSummary || 'Report reflects independent analysis for this specific resume.'}
                         </p>
                       </div>
                     </div>
@@ -688,9 +701,11 @@ const AtsResumeChecker = () => {
                         { label: 'Readability', key: 'readability', max: 15 },
                         { label: 'Experience Quality', key: 'experienceQuality', max: 15 },
                         { label: 'Skill Evidence', key: 'skillEvidence', max: 15 }
-                      ].map(({ label, key, max }) => {
+                      ].map(({ label, key, max: defaultMax }) => {
                         const catObj = currentAnalysis?.categories?.[key];
                         const score = catObj?.score ?? currentResumeAts?.breakdown?.[key] ?? 0;
+                        // Max differs for freshers (scoring engine), so prefer the stored value.
+                        const max = catObj?.maxScore || defaultMax;
                         const pct = Math.round((score / max) * 100);
 
                         return (
@@ -710,6 +725,77 @@ const AtsResumeChecker = () => {
                       })}
                     </div>
                   </div>
+
+                  {/* Recruiter rubric: the AI's ratings that feed half of four categories */}
+                  {currentAnalysis?.aiInsights?.rubric && Object.values(currentAnalysis.aiInsights.rubric).some(r => r?.rating) && (
+                    <div className="space-y-3">
+                      <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                        Recruiter Rubric
+                      </h4>
+                      <p className="text-[11px] text-gray-500">
+                        The AI rates your resume the way a strict recruiter would. Most student resumes get 2 or 3 out of 5. These ratings make up half of the matching category scores above.
+                      </p>
+                      <div className="grid sm:grid-cols-2 gap-2.5 text-xs">
+                        {[
+                          { key: 'impact', label: 'Impact of your lines' },
+                          { key: 'experienceDepth', label: 'Depth of projects & experience' },
+                          { key: 'skillProof', label: 'Skills shown in use' },
+                          { key: 'clarity', label: 'Clarity & grammar' }
+                        ].map(({ key, label }) => {
+                          const item = currentAnalysis.aiInsights.rubric[key];
+                          if (!item?.rating) return null;
+                          const tone = item.rating >= 4 ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                            : item.rating === 3 ? 'text-amber-700 bg-amber-50 border-amber-200'
+                            : 'text-rose-700 bg-rose-50 border-rose-200';
+                          return (
+                            <div key={key} className="bg-white p-3 rounded-xl border border-gray-150 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-gray-700">{label}</span>
+                                <span className={`px-1.5 py-0.5 rounded border font-bold ${tone}`}>{item.rating}/5</span>
+                              </div>
+                              {item.reason && <p className="text-gray-500 leading-relaxed">{item.reason}</p>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* AI review: bullet rewrites and wording fixes */}
+                  {(currentAnalysis?.aiInsights?.weakBullets?.length > 0 || currentAnalysis?.aiInsights?.grammarIssues?.length > 0) && (
+                    <div className="space-y-3 pt-2">
+                      <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                        AI Review
+                      </h4>
+                      {currentAnalysis.aiInsights.weakBullets?.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold text-gray-700">Bullet points to strengthen</p>
+                          {currentAnalysis.aiInsights.weakBullets.map((wb, idx) => (
+                            <div key={idx} className="bg-white border border-gray-150 rounded-xl p-3 text-xs space-y-1.5">
+                              <p className="text-gray-500 line-through decoration-rose-300">{wb.original}</p>
+                              <p className="text-emerald-800 font-medium">→ {wb.suggestedRewrite}</p>
+                              {wb.issue && <p className="text-gray-500 italic">{wb.issue}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {currentAnalysis.aiInsights.grammarIssues?.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold text-gray-700">Wording &amp; grammar</p>
+                          <ul className="bg-white border border-gray-150 rounded-xl divide-y divide-gray-100 text-xs">
+                            {currentAnalysis.aiInsights.grammarIssues.map((gi, idx) => (
+                              <li key={idx} className="p-3">
+                                <span className="text-gray-500">“{gi.text}”</span>
+                                <span className="text-gray-800"> — {gi.suggestion}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Top Issues & Recommendations */}
                   {(currentAnalysis?.issues?.length > 0 || currentResumeAts?.gaps?.length > 0) && (
@@ -877,6 +963,17 @@ const AtsResumeChecker = () => {
           </div>
         </div>
       )}
+
+      <AIKeyModal
+        isOpen={aiKeyModal.open}
+        reason={aiKeyModal.reason}
+        onClose={() => setAiKeyModal({ open: false, reason: 'missing', retry: null })}
+        onSaved={() => {
+          const retry = aiKeyModal.retry;
+          setAiKeyModal({ open: false, reason: 'missing', retry: null });
+          retry?.();
+        }}
+      />
     </div>
   );
 };

@@ -1,437 +1,466 @@
 /**
  * ATS Check Rules
- * Implements deterministic, domain-independent rules across 6 categories:
- * 1. CONTENT
- * 2. SECTIONS
- * 3. ATS ESSENTIALS
- * 4. READABILITY / QUALITY
- * 5. EXPERIENCE QUALITY
- * 6. SKILL EVIDENCE
- * 
+ * Deterministic, domain-independent rules across 6 categories:
+ * content, sections, atsEssentials, readability, experienceQuality, skillEvidence.
+ *
+ * Each check returns a graded `score` from 0 to 1 (partial credit), and
+ * `passed` when the score is at least PASS_AT. Bars are set for a resume that
+ * a recruiter would actually shortlist, not for "the section exists":
+ * a typical fresher resume with vague lines should land around 45 to 65.
+ *
  * Works for technical and non-technical candidates (HR, Marketing, Finance, Sales, Ops, etc.)
  */
+
+const PASS_AT = 0.75;
+
+const ACTION_VERBS = [
+  'achieved', 'analyzed', 'analysed', 'arranged', 'assisted', 'automated', 'built', 'calculated', 'collaborated',
+  'collected', 'completed', 'conducted', 'configured', 'contributed', 'coordinated', 'created', 'customized',
+  'debugged', 'delivered', 'deployed', 'designed', 'developed', 'documented', 'drafted', 'edited', 'engineered',
+  'enhanced', 'established', 'evaluated', 'executed', 'facilitated', 'gathered', 'generated', 'guided', 'handled',
+  'helped', 'hosted', 'identified', 'implemented', 'improved', 'increased', 'initiated', 'integrated', 'interviewed',
+  'introduced', 'launched', 'led', 'maintained', 'managed', 'mentored', 'migrated', 'monitored', 'negotiated',
+  'optimized', 'optimised', 'organized', 'organised', 'participated', 'performed', 'planned', 'presented', 'prepared',
+  'processed', 'produced', 'programmed', 'promoted', 'published', 'raised', 'recorded', 'recruited', 'redesigned',
+  'reduced', 'refactored', 'reported', 'represented', 'researched', 'resolved', 'reviewed', 'scheduled', 'served',
+  'set', 'solved', 'spearheaded', 'streamlined', 'supervised', 'supported', 'surveyed', 'taught', 'tested', 'tracked',
+  'trained', 'translated', 'tutored', 'updated', 'volunteered', 'won', 'wrote', 'conducted', 'answered', 'assembled',
+  'boosted', 'compiled', 'cut', 'drove', 'earned', 'expanded', 'grew', 'mobilized', 'operated', 'pitched', 'ranked',
+  'saved', 'sold', 'used', 'utilized', 'utilised', 'worked', 'made', 'did', 'learned', 'learnt'
+];
+// Openers that say little about what the person did or achieved.
+const WEAK_OPENERS = /^(?:responsible\s+for|worked\s+on|working\s+on|did|made|helped\s+(?:in|with)|involved\s+in|part\s+of|duties\s+(?:included|include)|learned|learnt|i\s+|my\s+|knowledge\s+of|basic\s+knowledge)/i;
+const STRONG_VERB_RE = new RegExp(`^(?:${ACTION_VERBS.filter(v => !['worked', 'made', 'did', 'learned', 'learnt', 'helped', 'used'].includes(v)).join('|')})\\b`, 'i');
+
+const CLICHES = [
+  'hard working', 'hardworking', 'hard-working', 'reputed', 'esteemed', 'team player', 'quick learner',
+  'fast learner', 'self-motivated', 'self motivated', 'go-getter', 'result-oriented', 'results-oriented',
+  'result oriented', 'results-driven', 'results driven', 'dynamic', 'detail-oriented', 'detail oriented',
+  'responsible for', 'worked on', 'duties included', 'various', 'etc', 'honest', 'sincere', 'punctual',
+  'growth of the organization', 'growth of the company', 'utilize my skills', 'utilise my skills',
+  'challenging environment', 'challenging position'
+];
+
+const RESULT_WORDS = /\b(?:resulted\s+in|replac\w*|pass(?:ed|ing)|zero|leading\s+to|led\s+to|which\s+(?:helped|improved|reduced|increased)|so\s+that|improv\w*|increas\w*|reduc\w*|sav(?:ed|ing)|grew|grow(?:th)?|boost\w*|achiev\w*|won|ranked|selected|awarded|recogni[sz]ed|cut|faster|fewer|more\s+than|served|reached|benefit\w*|enabl\w*|delivered|completed\s+\w+\s+(?:ahead|before|within)|on\s+time|accuracy|satisfaction)\b/i;
+
+function clamp01(n) {
+  return Math.max(0, Math.min(1, n));
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+// A number that shows scale or a result: not a year, a date, a phone number,
+// a CGPA or a mark in the education section.
+function hasQuantity(line) {
+  const cleaned = line
+    .replace(/\b(?:19|20)\d{2}\b/g, ' ')
+    .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ')
+    .replace(/\+?\d[\d\s-]{8,}\d/g, ' ')
+    .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*\d{1,2}\b/gi, ' ')
+    .replace(/\b(?:cgpa|gpa|sgpa|percentage)\s*[:\-]?\s*\d+(?:\.\d+)?/gi, ' ');
+  return /(?:\d+(?:\.\d+)?\s*(?:%|\+|x\b|k\b|lakh|lac|crore|cr\b|users|students|people|customers|clients|members|participants|hours|days|weeks|months|calls|queries|tickets|orders|sales|projects|pages|screens|events|schools|villages|families|leads|records|videos|posts|followers|views)|(?:₹|rs\.?|inr|\$)\s*\d|\b\d{2,}\b|\b(?:[2-9])\s+[a-z]+)/i.test(cleaned);
+}
+
+function makeCheck(base, score, passText, failText) {
+  const s = round2(clamp01(score));
+  const passed = s >= PASS_AT;
+  const view = passed ? passText : failText;
+  return {
+    ...base,
+    score: s,
+    passed,
+    severity: passed ? null : (s < 0.35 ? (base.severityIfFail || 'warning') : 'suggestion'),
+    title: view.title,
+    description: view.description,
+    recommendation: passed ? null : (view.recommendation || null),
+    example: passed ? null : (view.example || null)
+  };
+}
 
 function runAtsChecks(parsedResume) {
   const {
     rawText,
     wordCount,
-    charCount,
     contact,
     detectedSections,
     detectedDomain,
     isFresher,
     skills,
-    experienceCount,
     bulletLinesCount,
-    metadata
+    metadata = {}
   } = parsedResume;
+  const contentLines = parsedResume.contentLines || [];
+  const sectionLines = parsedResume.sectionLines || {};
+  const lower = (rawText || '').toLowerCase();
+  const lines = (rawText || '').split('\n').map(l => l.trim()).filter(Boolean);
 
   const checks = [];
+  const push = (check) => {
+    const { severityIfFail, ...rest } = check;
+    checks.push(rest);
+  };
 
   // ==========================================
-  // 1. CONTENT CHECKS
+  // 1. CONTENT
   // ==========================================
 
-  // Check 1.1: ATS Parse Rate / Extractability
-  const hasMinContent = wordCount >= 50;
-  checks.push({
-    id: 'cnt_parse_rate',
-    category: 'content',
-    name: 'Text Parse Rate',
-    passed: hasMinContent,
-    weight: 5,
-    severity: hasMinContent ? null : 'critical',
-    title: hasMinContent ? 'Text is extractable' : 'Low text extraction rate',
-    description: hasMinContent
-      ? `Successfully extracted ${wordCount} words from your resume.`
-      : 'Extracted very little text. Your resume might be a scanned image PDF or corrupted file.',
-    recommendation: hasMinContent ? null : 'Convert your resume to a text-based PDF using Word, Docs, or Canva (export as PDF Standard).',
-    example: null
-  });
+  // 1.1 Extractable text
+  push(makeCheck(
+    { id: 'cnt_parse_rate', category: 'content', name: 'Text Parse Rate', weight: 3, severityIfFail: 'critical' },
+    wordCount >= 150 ? 1 : wordCount >= 50 ? 0.5 : 0,
+    { title: 'Text is extractable', description: `Read ${wordCount} words from your resume.` },
+    {
+      title: wordCount >= 50 ? 'Very little text found' : 'Text could not be read',
+      description: `Only ${wordCount} words could be read. ATS software may see the same.`,
+      recommendation: 'Export your resume as a text-based PDF from Word, Google Docs or Canva (not a photo or scan).'
+    }
+  ));
 
-  // Check 1.2: Quantifiable Impact (numbers, percentages, currencies)
-  const metricMatches = (rawText.match(/\b(?:\d+%(?:\s+increase|\s+growth|\s+reduction)?|\$\d+|\d+\s*k|\d+\s*lakhs?|\d+\s*cr|\d+\s*users|\d+\s*clients|\d+\s*projects|\d+\s*team members)\b/gi) || []);
-  const numberCount = (rawText.match(/\b\d+\b/g) || []).length;
-  const hasQuantifiableMetrics = metricMatches.length > 0 || numberCount >= 3;
-  checks.push({
-    id: 'cnt_quantifiable_impact',
-    category: 'content',
-    name: 'Quantifiable Metrics & Achievements',
-    passed: hasQuantifiableMetrics,
-    weight: 5,
-    severity: hasQuantifiableMetrics ? null : 'warning',
-    title: hasQuantifiableMetrics ? 'Measurable results detected' : 'Missing quantifiable impact & metrics',
-    description: hasQuantifiableMetrics
-      ? `Found ${numberCount} numerical indicators demonstrating measurable impact.`
-      : 'Your resume describes duties without listing measurable outcomes or metrics (percentages, numbers, figures).',
-    recommendation: hasQuantifiableMetrics ? null : 'Add numbers to your statements. For example: "Managed team of 5", "Increased engagement by 20%", or "Processed 50+ invoices weekly".',
-    example: 'Instead of: "Managed social media accounts"\nUse: "Managed 3 social media accounts, increasing follower count by 35% in 6 months."'
-  });
+  // 1.2 Quantified lines (scale or result shown with a number)
+  const quantified = contentLines.filter(hasQuantity);
+  const quantTarget = isFresher ? 3 : 5;
+  push(makeCheck(
+    { id: 'cnt_quantifiable_impact', category: 'content', name: 'Numbers That Show Scale or Results', weight: 5 },
+    quantified.length / quantTarget,
+    {
+      title: 'Lines show scale or results',
+      description: `${quantified.length} of your ${contentLines.length} experience/project lines include a number (how many, how much, how often).`
+    },
+    {
+      title: quantified.length ? 'Few lines show scale or results' : 'No lines show scale or results',
+      description: `${quantified.length} of your ${contentLines.length} experience/project lines include a number. Years and marks are not counted. Aim for at least ${quantTarget}.`,
+      recommendation: 'Where it is true, add how many people, how often, how big, or what changed (for example: students taught, events organised, hours saved).',
+      example: 'Before: "Taught computer basics"\nAfter: "Taught computer basics to 25 students over 3 months"'
+    }
+  ));
 
-  // Check 1.3: Action Verbs Usage
-  const actionVerbs = /\b(achieved|managed|developed|led|created|designed|implemented|increased|reduced|negotiated|coordinated|launched|organized|optimized|analyzed|prepared|maintained|spearheaded|engineered|drafted|automated)\b/gi;
-  const verbMatches = (rawText.match(actionVerbs) || []);
-  const hasActionVerbs = verbMatches.length >= 3;
-  checks.push({
-    id: 'cnt_action_verbs',
-    category: 'content',
-    name: 'Strong Action Verbs',
-    passed: hasActionVerbs,
-    weight: 5,
-    severity: hasActionVerbs ? null : 'warning',
-    title: hasActionVerbs ? 'Strong action verbs present' : 'Weak or passive phrasing',
-    description: hasActionVerbs
-      ? `Found ${verbMatches.length} strong action verbs driving your bullet points.`
-      : 'Bullet points use passive descriptions like "responsible for" or "worked on".',
-    recommendation: hasActionVerbs ? null : 'Begin bullet points with strong action verbs like "Spearheaded", "Negotiated", "Designed", "Executed".',
-    example: 'Instead of: "Responsible for client onboardings"\nUse: "Executed 20+ seamless client onboardings per month."'
-  });
+  // 1.3 Lines that open with a clear action
+  const strongOpeners = contentLines.filter(l => STRONG_VERB_RE.test(l) && !WEAK_OPENERS.test(l));
+  const weakOpeners = contentLines.filter(l => WEAK_OPENERS.test(l));
+  const verbRatio = contentLines.length ? strongOpeners.length / contentLines.length : 0;
+  push(makeCheck(
+    { id: 'cnt_action_verbs', category: 'content', name: 'Lines Start With What You Did', weight: 5 },
+    contentLines.length ? verbRatio / 0.6 : 0,
+    {
+      title: 'Lines start with clear actions',
+      description: `${strongOpeners.length} of ${contentLines.length} lines start with an action verb (built, organised, taught…).`
+    },
+    {
+      title: 'Many lines do not start with an action',
+      description: contentLines.length
+        ? `${strongOpeners.length} of ${contentLines.length} lines start with an action verb.${weakOpeners.length ? ` ${weakOpeners.length} start with phrases like "responsible for", "worked on" or "did".` : ''}`
+        : 'No experience or project lines were found to check.',
+      recommendation: 'Start each line with what you did: a specific verb such as built, organised, taught, analysed, resolved.',
+      example: 'Before: "Responsible for event management"\nAfter: "Organised a 2-day college fest for 300 attendees"'
+    }
+  ));
 
-  // Check 1.4: Repetitive Phrasing
-  const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
-  const firstWords = lines.map(l => l.split(' ')[0].toLowerCase());
-  const wordFreq = {};
-  firstWords.forEach(w => { if (w.length > 3) wordFreq[w] = (wordFreq[w] || 0) + 1; });
-  const maxRepetition = Math.max(0, ...Object.values(wordFreq));
-  const noHeavyRepetition = hasMinContent && maxRepetition < 4;
-  checks.push({
-    id: 'cnt_repetition',
-    category: 'content',
-    name: 'Phrasing & Word Diversity',
-    passed: noHeavyRepetition,
-    weight: 5,
-    severity: noHeavyRepetition ? null : 'suggestion',
-    title: noHeavyRepetition ? 'Good bullet phrasing variety' : 'Repetitive starting words detected',
-    description: noHeavyRepetition
-      ? 'Bullet points display varied, engaging vocabulary.'
-      : 'Several bullet points start with the exact same word repeatedly.',
-    recommendation: noHeavyRepetition ? null : 'Vary your opening verbs across bullet points to demonstrate range.',
-    example: null
-  });
+  // 1.4 Generic phrases and clichés
+  const clicheHits = CLICHES.filter(c => new RegExp(`\\b${c.replace(/[-\s]/g, '[-\\s]?')}\\b`, 'i').test(lower));
+  push(makeCheck(
+    { id: 'cnt_generic_phrases', category: 'content', name: 'Specific, Not Generic, Wording', weight: 4 },
+    clicheHits.length <= 1 ? 1 : clicheHits.length <= 3 ? 0.5 : 0.1,
+    { title: 'Wording is specific', description: 'Few generic phrases found.' },
+    {
+      title: 'Generic phrases found',
+      description: `Found phrases recruiters skip over: ${clicheHits.slice(0, 6).map(c => `"${c}"`).join(', ')}.`,
+      recommendation: 'Replace claims like "hard working" or "team player" with a line that shows it (what you did, with whom, and what came of it).'
+    }
+  ));
 
+  // 1.5 Repeated openers
+  const firstWords = contentLines.map(l => l.split(/\s+/)[0].toLowerCase()).filter(w => w.length > 2);
+  const freq = {};
+  firstWords.forEach(w => { freq[w] = (freq[w] || 0) + 1; });
+  const maxRep = Math.max(0, ...Object.values(freq));
+  const repetitionOk = contentLines.length >= 3 && maxRep <= Math.max(2, Math.ceil(contentLines.length * 0.3));
+  push(makeCheck(
+    { id: 'cnt_repetition', category: 'content', name: 'Varied Line Openers', weight: 3 },
+    contentLines.length < 3 ? 0.3 : repetitionOk ? 1 : 0.4,
+    { title: 'Line openers are varied', description: 'Your lines start in different ways.' },
+    {
+      title: contentLines.length < 3 ? 'Too few lines to judge' : 'Many lines start the same way',
+      description: contentLines.length < 3
+        ? 'There are fewer than 3 experience or project lines.'
+        : `"${Object.keys(freq).find(k => freq[k] === maxRep)}" starts ${maxRep} lines.`,
+      recommendation: 'Use different verbs that match what you actually did in each line.'
+    }
+  ));
 
   // ==========================================
-  // 2. SECTIONS CHECKS
+  // 2. SECTIONS
   // ==========================================
 
-  // Check 2.1: Essential Sections Presence
-  const hasSummary = detectedSections.includes('summary');
   const hasEducation = detectedSections.includes('education');
   const hasSkillsSec = detectedSections.includes('skills');
-  const hasExperienceOrProjects = detectedSections.includes('experience') || detectedSections.includes('projects');
-  const allEssentialFound = hasEducation && hasSkillsSec && hasExperienceOrProjects;
+  const hasExpOrProj = detectedSections.includes('experience') || detectedSections.includes('projects') || detectedSections.includes('activities');
+  const essentialFound = [hasEducation, hasSkillsSec, hasExpOrProj].filter(Boolean).length;
+  push(makeCheck(
+    { id: 'sec_essential_sections', category: 'sections', name: 'Essential Resume Sections', weight: 6, severityIfFail: 'critical' },
+    essentialFound / 3,
+    { title: 'Core sections found', description: `Found: ${detectedSections.join(', ')}.` },
+    {
+      title: 'Missing core section(s)',
+      description: `Missing: ${[!hasEducation && 'Education', !hasSkillsSec && 'Skills', !hasExpOrProj && 'Experience or Projects'].filter(Boolean).join(', ')}.`,
+      recommendation: 'Use clear headings on their own line: "Education", "Skills", "Experience" or "Projects".'
+    }
+  ));
 
-  checks.push({
-    id: 'sec_essential_sections',
-    category: 'sections',
-    name: 'Essential Resume Sections',
-    passed: allEssentialFound,
-    weight: 5,
-    severity: allEssentialFound ? null : 'critical',
-    title: allEssentialFound ? 'All core resume sections detected' : 'Missing core resume section(s)',
-    description: allEssentialFound
-      ? `Detected key sections: ${detectedSections.join(', ')}.`
-      : `Missing key sections: ${[!hasEducation && 'Education', !hasSkillsSec && 'Skills', !hasExperienceOrProjects && 'Experience or Projects'].filter(Boolean).join(', ')}.`,
-    recommendation: allEssentialFound ? null : 'Ensure your resume includes clear standard section headers: "Education", "Skills", and "Experience" (or "Projects").',
-    example: null
-  });
+  // 2.2 Summary that says something specific
+  const summaryText = (sectionLines.summary || []).join(' ');
+  const hasSummary = detectedSections.includes('summary');
+  const genericSummary = /\b(?:reputed|esteemed|where\s+i\s+can|to\s+(?:work|grow|obtain|secure|get)\b|growth\s+of\s+(?:the\s+)?(?:organi[sz]ation|company)|utili[sz]e\s+my|challenging)\b/i.test(summaryText);
+  const summaryWords = summaryText.split(/\s+/).filter(Boolean).length;
+  const summaryScore = !hasSummary ? 0 : (genericSummary || (summaryText && summaryWords < 15)) ? 0.4 : 1;
+  push(makeCheck(
+    { id: 'sec_summary_presence', category: 'sections', name: 'Summary That Says Who You Are', weight: 4 },
+    summaryScore,
+    { title: 'Specific summary present', description: 'Your summary describes your background and focus.' },
+    {
+      title: hasSummary ? 'Summary is generic' : 'No summary or objective',
+      description: hasSummary
+        ? 'Your summary reads like a template ("to work in a reputed company where I can grow"). It does not say what you can do.'
+        : 'No summary found. Two lines at the top help a recruiter see your focus quickly.',
+      recommendation: 'In 2 lines, say the role you want, your strongest skills, and one thing you have done that shows them.'
+    }
+  ));
 
-  // Check 2.2: Summary/Objective Section
-  checks.push({
-    id: 'sec_summary_presence',
-    category: 'sections',
-    name: 'Professional Summary / Objective',
-    passed: hasSummary,
-    weight: 5,
-    severity: hasSummary ? null : 'suggestion',
-    title: hasSummary ? 'Professional Summary section present' : 'Missing Summary / Objective',
-    description: hasSummary
-      ? 'Clear professional summary or objective at the top of the resume.'
-      : 'No summary section detected. A concise 2-3 line summary helps ATS & recruiters quickly understand your profile.',
-    recommendation: hasSummary ? null : 'Add a brief 2-line summary at the top outlining your background, top skills, and target role.',
-    example: 'Example: "Results-driven Digital Marketing specialist with experience in SEO and content strategy, seeking to drive organic growth for tech brands."'
-  });
-
-  // Check 2.3: Logical Section Ordering
-  checks.push({
-    id: 'sec_ordering',
-    category: 'sections',
-    name: 'Section Layout & Order',
-    passed: detectedSections.length >= 3,
-    weight: 5,
-    severity: detectedSections.length >= 3 ? null : 'warning',
-    title: detectedSections.length >= 3 ? 'Standard section organization' : 'Unclear section organization',
-    description: detectedSections.length >= 3
-      ? 'Section headers are clearly structured and easy for ATS parsers to index.'
-      : 'Unclear section organization detected.',
-    recommendation: detectedSections.length >= 3 ? null : 'Use standard bold headings for sections: Summary, Skills, Experience, Projects, Education.',
-    example: null
-  });
-
+  // 2.3 Enough described work (lines under experience/projects/activities)
+  const depthTarget = isFresher ? 6 : 8;
+  push(makeCheck(
+    { id: 'sec_depth', category: 'sections', name: 'Enough Detail Under Experience/Projects', weight: 5 },
+    contentLines.length / depthTarget,
+    {
+      title: 'Experience and projects are described',
+      description: `${contentLines.length} descriptive lines under experience, projects and activities.`
+    },
+    {
+      title: 'Experience and projects need more detail',
+      description: `Only ${contentLines.length} descriptive line(s) found under experience, projects and activities. Aim for ${depthTarget} or more.`,
+      recommendation: 'Under each project or role, add 2 to 3 lines: what you did, how, and what came of it.'
+    }
+  ));
 
   // ==========================================
-  // 3. ATS ESSENTIALS CHECKS
+  // 3. ATS ESSENTIALS
   // ==========================================
 
-  // Check 3.1: Email Contact
   const hasEmail = !!contact.email;
-  checks.push({
-    id: 'ats_email',
-    category: 'atsEssentials',
-    name: 'Email Contact Information',
-    passed: hasEmail,
-    weight: 4,
-    severity: hasEmail ? null : 'critical',
-    title: hasEmail ? 'Valid email address detected' : 'Missing email address',
-    description: hasEmail
-      ? `Email found: ${contact.email}`
-      : 'No valid email address detected in the resume text.',
-    recommendation: hasEmail ? null : 'Place a professional email address prominently at the top of your resume.',
-    example: 'john.doe@gmail.com'
-  });
+  push(makeCheck(
+    { id: 'ats_email', category: 'atsEssentials', name: 'Email Address', weight: 4, severityIfFail: 'critical' },
+    hasEmail ? 1 : 0,
+    { title: 'Email found', description: `Email: ${contact.email}` },
+    { title: 'Missing email address', description: 'No email address found.', recommendation: 'Add a professional email at the top.', example: 'firstname.lastname@gmail.com' }
+  ));
 
-  // Check 3.2: Phone Contact
   const hasPhone = !!contact.phone;
-  checks.push({
-    id: 'ats_phone',
-    category: 'atsEssentials',
-    name: 'Phone Contact Information',
-    passed: hasPhone,
-    weight: 4,
-    severity: hasPhone ? null : 'critical',
-    title: hasPhone ? 'Valid phone number detected' : 'Missing phone number',
-    description: hasPhone
-      ? `Phone number found: ${contact.phone}`
-      : 'No phone number detected.',
-    recommendation: hasPhone ? null : 'Include a contact phone number at the top of your resume.',
-    example: '+91 9876543210'
-  });
+  push(makeCheck(
+    { id: 'ats_phone', category: 'atsEssentials', name: 'Phone Number', weight: 4, severityIfFail: 'critical' },
+    hasPhone ? 1 : 0,
+    { title: 'Phone number found', description: `Phone: ${contact.phone}` },
+    { title: 'Missing phone number', description: 'No phone number found.', recommendation: 'Add your phone number at the top.', example: '+91 98765 43210' }
+  ));
 
-  // Check 3.3: Professional Online Profiles (LinkedIn / Portfolio / GitHub)
-  const hasLinks = !!(contact.linkedin || contact.github || contact.portfolio);
-  checks.push({
-    id: 'ats_professional_links',
-    category: 'atsEssentials',
-    name: 'Professional Online Links',
-    passed: hasLinks,
-    weight: 4,
-    severity: hasLinks ? null : 'warning',
-    title: hasLinks ? 'Professional link(s) detected' : 'Missing professional online profile links',
-    description: hasLinks
-      ? `Found profile link: ${contact.linkedin || contact.github || contact.portfolio}`
-      : 'No LinkedIn or portfolio link detected. Recruiters expect an online profile link.',
-    recommendation: hasLinks ? null : 'Include your LinkedIn profile URL (or portfolio/website) in your contact header.',
-    example: 'linkedin.com/in/yourname'
-  });
+  const linkScore = contact.linkedin ? 1 : (contact.github || contact.portfolio) ? 0.75 : 0;
+  push(makeCheck(
+    { id: 'ats_professional_links', category: 'atsEssentials', name: 'LinkedIn or Portfolio Link', weight: 3 },
+    linkScore,
+    { title: 'Profile link found', description: `Found: ${contact.linkedin || contact.github || contact.portfolio}` },
+    {
+      title: 'No LinkedIn or portfolio link',
+      description: 'No LinkedIn, GitHub or portfolio link found as text. (Links hidden behind icons are often not read by ATS.)',
+      recommendation: 'Write your LinkedIn URL in full in the header.',
+      example: 'linkedin.com/in/yourname'
+    }
+  ));
 
-  // Check 3.4: Filename Quality
   const filename = (metadata.fileName || '').toLowerCase();
-  const isGoodFilename = filename ? (!filename.includes('untitled') && !filename.includes('resume(1)') && !filename.includes('copy')) : true;
-  checks.push({
-    id: 'ats_filename_quality',
-    category: 'atsEssentials',
-    name: 'Resume File Naming',
-    passed: isGoodFilename,
-    weight: 4,
-    severity: isGoodFilename ? null : 'suggestion',
-    title: isGoodFilename ? 'Clean file naming' : 'Generic file name',
-    description: isGoodFilename
-      ? 'File name is formatted properly.'
-      : `File name "${metadata.fileName}" looks generic or auto-generated.`,
-    recommendation: isGoodFilename ? null : 'Rename file to "FirstName_LastName_Resume.pdf" before uploading to job portals.',
-    example: 'John_Doe_Resume.pdf'
-  });
+  const isGoodFilename = filename
+    ? !/untitled|resume\s*\(\d\)|copy|^resume\.pdf$|^cv\.pdf$|^document|^img|^scan|^\d+\.pdf$/.test(filename)
+    : true;
+  push(makeCheck(
+    { id: 'ats_filename_quality', category: 'atsEssentials', name: 'Resume File Name', weight: 2 },
+    isGoodFilename ? 1 : 0.3,
+    { title: 'Clear file name', description: 'File name looks fine.' },
+    {
+      title: 'Generic file name',
+      description: `"${metadata.fileName}" does not say whose resume it is.`,
+      recommendation: 'Name it FirstName_LastName_Resume.pdf before uploading.',
+      example: 'Priya_Sharma_Resume.pdf'
+    }
+  ));
 
-  // Check 3.5: ATS Formatting Friendliness
-  const noTableSymptoms = !/\b(table|cell|column)\b/i.test(rawText.slice(0, 300));
-  checks.push({
-    id: 'ats_unfriendly_formatting',
-    category: 'atsEssentials',
-    name: 'ATS Formatting Friendliness',
-    passed: noTableSymptoms,
-    weight: 4,
-    severity: noTableSymptoms ? null : 'warning',
-    title: noTableSymptoms ? 'ATS-friendly plain text format' : 'Potential complex formatting detected',
-    description: noTableSymptoms
-      ? 'No ATS-unfriendly graphic or multi-column table symptoms detected.'
-      : 'Detected complex layout elements that could confuse legacy ATS scanners.',
-    recommendation: noTableSymptoms ? null : 'Use a simple single-column layout without nested tables or graphic boxes.',
-    example: null
-  });
-
+  // Multi-column or table layouts often come out as many tiny fragments.
+  const tinyLines = lines.filter(l => l.length <= 3).length;
+  const fragmentRatio = lines.length ? tinyLines / lines.length : 0;
+  const oddChars = ((rawText || '').match(/[�-]/g) || []).length;
+  const layoutOk = fragmentRatio < 0.15 && oddChars < 5;
+  push(makeCheck(
+    { id: 'ats_unfriendly_formatting', category: 'atsEssentials', name: 'Readable Layout for ATS', weight: 4 },
+    layoutOk ? 1 : fragmentRatio < 0.3 ? 0.5 : 0.2,
+    { title: 'Text reads in a clean order', description: 'No signs of columns, tables or icons breaking the text.' },
+    {
+      title: 'Layout may confuse ATS',
+      description: `The text came out in broken pieces${oddChars >= 5 ? ' with unreadable symbols (often icons)' : ''}. Columns, tables or text boxes can cause this.`,
+      recommendation: 'Use a single-column layout with plain headings, and write contact details as text instead of icons.'
+    }
+  ));
 
   // ==========================================
-  // 4. READABILITY / QUALITY CHECKS
+  // 4. READABILITY
   // ==========================================
 
-  // Check 4.1: Optimal Length
-  const isOptimalLength = wordCount >= 200 && wordCount <= 1200;
-  checks.push({
-    id: 'rd_word_count',
-    category: 'readability',
-    name: 'Resume Word Count & Length',
-    passed: isOptimalLength,
-    weight: 5,
-    severity: isOptimalLength ? null : 'warning',
-    title: isOptimalLength ? 'Optimal word length' : wordCount < 200 ? 'Resume is too short' : 'Resume is excessively long',
-    description: isOptimalLength
-      ? `Word count is ${wordCount} words (ideal 1-page/2-page length).`
-      : `Word count is ${wordCount} words. Ideal length is between 250 and 1000 words.`,
-    recommendation: isOptimalLength ? null : wordCount < 200 ? 'Expand on your projects, skills, education, and responsibilities.' : 'Trim wordy descriptions to keep resume concise.',
-    example: null
-  });
+  const [idealMin, idealMax] = isFresher ? [250, 750] : [350, 1000];
+  const lengthScore = wordCount >= idealMin && wordCount <= idealMax ? 1
+    : wordCount > idealMax ? (wordCount <= idealMax * 1.4 ? 0.6 : 0.3)
+    : wordCount >= 150 ? 0.5 : 0.15;
+  push(makeCheck(
+    { id: 'rd_word_count', category: 'readability', name: 'Resume Length', weight: 5 },
+    lengthScore,
+    { title: 'Good length', description: `${wordCount} words (ideal ${idealMin} to ${idealMax}).` },
+    {
+      title: wordCount < idealMin ? 'Resume is too short' : 'Resume is too long',
+      description: `${wordCount} words. A strong ${isFresher ? 'fresher' : ''} resume is usually ${idealMin} to ${idealMax} words.`,
+      recommendation: wordCount < idealMin
+        ? 'Add detail to your projects, internships, volunteering or college activities.'
+        : 'Cut repeated or less relevant lines so it fits on 1 to 2 pages.'
+    }
+  ));
 
-  // Check 4.2: Bullet Formatting Ratio
-  const hasBullets = bulletLinesCount >= 3;
-  checks.push({
-    id: 'rd_bullet_formatting',
-    category: 'readability',
-    name: 'Bullet Point Formatting',
-    passed: hasBullets,
-    weight: 5,
-    severity: hasBullets ? null : 'warning',
-    title: hasBullets ? 'Good use of bullet points' : 'Lack of bullet points',
-    description: hasBullets
-      ? `Detected ${bulletLinesCount} bullet points, making text easy to skim.`
-      : 'Text consists mostly of dense paragraphs instead of bullet points.',
-    recommendation: hasBullets ? null : 'Use bullet points for work experience and project accomplishments to improve readability.',
-    example: null
-  });
+  push(makeCheck(
+    { id: 'rd_bullet_formatting', category: 'readability', name: 'Bullet Points', weight: 4 },
+    bulletLinesCount >= 6 ? 1 : bulletLinesCount >= 3 ? 0.5 : 0.1,
+    { title: 'Uses bullet points', description: `${bulletLinesCount} bullet points make it easy to skim.` },
+    {
+      title: 'Few bullet points',
+      description: `${bulletLinesCount} bullet point(s) found. Dense paragraphs are harder to skim.`,
+      recommendation: 'Describe each role or project in 2 to 4 short bullet points.'
+    }
+  ));
 
-  // Check 4.3: Bullet Point Length
-  const longBullets = lines.filter(l => (l.startsWith('•') || l.startsWith('-')) && l.length > 250);
-  const bulletLengthOk = longBullets.length === 0;
-  checks.push({
-    id: 'rd_bullet_length',
-    category: 'readability',
-    name: 'Bullet Point Concise Length',
-    passed: bulletLengthOk,
-    weight: 5,
-    severity: bulletLengthOk ? null : 'suggestion',
-    title: bulletLengthOk ? 'Concise bullet points' : 'Overly long bullet point paragraphs',
-    description: bulletLengthOk
-      ? 'Bullet points are concise and focused.'
-      : `${longBullets.length} bullet point(s) exceed 250 characters. Bullet points should be 1-2 lines.`,
-    recommendation: bulletLengthOk ? null : 'Break long paragraph bullet points into two distinct bullet items.',
-    example: null
-  });
-
+  const longLines = contentLines.filter(l => l.length > 220);
+  push(makeCheck(
+    { id: 'rd_bullet_length', category: 'readability', name: 'Short, Focused Lines', weight: 3 },
+    longLines.length === 0 ? 1 : longLines.length <= 2 ? 0.5 : 0.2,
+    { title: 'Lines are concise', description: 'Lines are 1 to 2 rows long.' },
+    {
+      title: 'Some lines are very long',
+      description: `${longLines.length} line(s) are longer than about 2 rows.`,
+      recommendation: 'Split long lines into one idea per bullet.'
+    }
+  ));
 
   // ==========================================
-  // 5. EXPERIENCE QUALITY CHECKS
+  // 5. EXPERIENCE QUALITY
   // ==========================================
 
-  // Check 5.1: Experience / Project Details
-  // Special rule: Freshers without work experience get credit if they have Projects!
-  const hasSufficientExperience = isFresher ? (experienceCount >= 1 || detectedSections.includes('projects') || rawText.includes('project')) : (experienceCount >= 1 || detectedSections.includes('experience'));
-  checks.push({
-    id: 'exp_role_org_detection',
-    category: 'experienceQuality',
-    name: isFresher ? 'Project / Academic Experience' : 'Work Experience Entries',
-    passed: hasSufficientExperience,
-    weight: 5,
-    severity: hasSufficientExperience ? null : 'critical',
-    title: hasSufficientExperience
-      ? isFresher ? 'Academic or personal projects present' : 'Work experience entries present'
-      : isFresher ? 'Missing project details' : 'Missing work experience entries',
-    description: hasSufficientExperience
-      ? isFresher ? 'Freshers with project experience evaluated fairly.' : `Detected ${experienceCount || 1} work experience section(s).`
-      : isFresher ? 'Add academic or personal projects to demonstrate practical skills.' : 'Add your work experience or internship history.',
-    recommendation: hasSufficientExperience ? null : 'Include role title, organization name, location, and dates.',
-    example: null
-  });
+  const hasProjects = detectedSections.includes('projects');
+  const hasExperience = detectedSections.includes('experience');
+  const hasActivities = detectedSections.includes('activities');
+  const entryScore = isFresher
+    ? (hasProjects || hasExperience) ? 1 : hasActivities ? 0.75 : /\bproject\b/i.test(lower) ? 0.4 : 0
+    : hasExperience ? 1 : hasProjects ? 0.5 : 0;
+  push(makeCheck(
+    {
+      id: 'exp_role_org_detection',
+      category: 'experienceQuality',
+      name: isFresher ? 'Projects, Internships or Activities' : 'Work Experience',
+      weight: 4,
+      severityIfFail: 'critical'
+    },
+    entryScore,
+    {
+      title: isFresher ? 'Projects or experience section present' : 'Work experience section present',
+      description: `Found: ${[hasExperience && 'Experience', hasProjects && 'Projects', hasActivities && 'Activities'].filter(Boolean).join(', ')}.`
+    },
+    {
+      title: isFresher ? 'No clear Projects or Experience section' : 'No clear Work Experience section',
+      description: 'A recruiter needs to see what you have done, under its own heading.',
+      recommendation: isFresher
+        ? 'Add a "Projects" or "Experience" section: college projects, internships, volunteering, part-time work and family business all count.'
+        : 'Add an "Experience" section with role, organisation and dates.'
+    }
+  ));
 
-  // Check 5.2: Date Detection in History
-  const hasDates = /\b(20\d\d|19\d\d|present|current)\b/i.test(rawText);
-  checks.push({
-    id: 'exp_date_detection',
-    category: 'experienceQuality',
-    name: 'Dates & Timeline Clarity',
-    passed: hasDates,
-    weight: 5,
-    severity: hasDates ? null : 'warning',
-    title: hasDates ? 'Timeline dates detected' : 'Missing timeline dates',
-    description: hasDates
-      ? 'Found dates in experience/education timeline.'
-      : 'Could not detect clear start and end dates in experience or education.',
-    recommendation: hasDates ? null : 'Add dates (Month Year - Month Year) for each experience and degree.',
-    example: 'June 2023 - Present'
-  });
+  const hasRanges = /\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*)?(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:present|current|till\s+date|(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*)?(?:19|20)\d{2})\b/i.test(rawText || '');
+  const hasYears = /\b(?:19|20)\d{2}\b/.test(rawText || '');
+  push(makeCheck(
+    { id: 'exp_date_detection', category: 'experienceQuality', name: 'Dates & Timeline', weight: 2 },
+    hasRanges ? 1 : hasYears ? 0.5 : 0,
+    { title: 'Timeline dates found', description: 'Date ranges found for your entries.' },
+    {
+      title: hasYears ? 'Date ranges missing' : 'No dates found',
+      description: 'Recruiters look for when each role, project or course happened.',
+      recommendation: 'Add a date range to each entry.',
+      example: 'Jun 2023 – Aug 2023'
+    }
+  ));
 
-  // Check 5.3: Responsibility & Outcome Statements
-  const hasOutcomes = /\b(resulted in|led to|achieved|improved|grew|managed|delivered|reduced|created|built|designed|analyzed)\b/i.test(rawText);
-  checks.push({
-    id: 'exp_outcomes',
-    category: 'experienceQuality',
-    name: 'Responsibility & Outcome Statements',
-    passed: hasOutcomes,
-    weight: 5,
-    severity: hasOutcomes ? null : 'warning',
-    title: hasOutcomes ? 'Clear responsibility and outcome phrasing' : 'Lacks outcome-oriented descriptions',
-    description: hasOutcomes
-      ? 'Statements describe active duties and positive outcomes.'
-      : 'Descriptions lack outcome verbs.',
-    recommendation: hasOutcomes ? null : 'Describe what you did AND the positive outcome achieved.',
-    example: 'Instead of: "Handled customer calls"\nUse: "Handled 40+ customer inquiries daily, maintaining a 98% satisfaction rating."'
-  });
-
+  const outcomeLines = contentLines.filter(l => RESULT_WORDS.test(l));
+  const outcomeTarget = isFresher ? 3 : 4;
+  push(makeCheck(
+    { id: 'exp_outcomes', category: 'experienceQuality', name: 'Lines Show What Came Of Your Work', weight: 5 },
+    outcomeLines.length / outcomeTarget,
+    {
+      title: 'Lines show results',
+      description: `${outcomeLines.length} line(s) say what changed because of your work.`
+    },
+    {
+      title: outcomeLines.length ? 'Few lines show results' : 'Lines list tasks, not results',
+      description: `${outcomeLines.length} line(s) say what changed because of your work. Aim for ${outcomeTarget} or more.`,
+      recommendation: 'After what you did, add what came of it: who it helped, what improved, or what you finished.',
+      example: 'Before: "Made a website for a local shop"\nAfter: "Built a website for a local shop, which now takes 10+ orders a week online"'
+    }
+  ));
 
   // ==========================================
-  // 6. SKILL EVIDENCE CHECKS
+  // 6. SKILL EVIDENCE
   // ==========================================
 
-  // Check 6.1: Skill Count
-  const hasMinSkills = skills.length >= 3;
-  checks.push({
-    id: 'skl_count',
-    category: 'skillEvidence',
-    name: 'Identified Skills',
-    passed: hasMinSkills,
-    weight: 5,
-    severity: hasMinSkills ? null : 'critical',
-    title: hasMinSkills ? `Found ${skills.length} skills in resume` : 'Too few skills listed',
-    description: hasMinSkills
-      ? `Detected skills across domain (${detectedDomain}): ${skills.slice(0, 6).map(s => s.name).join(', ')}${skills.length > 6 ? '...' : ''}.`
-      : 'Fewer than 3 skills detected in the resume text.',
-    recommendation: hasMinSkills ? null : 'Add a dedicated "Skills" section listing your core domain, technical, or soft skills.',
-    example: null
-  });
+  const skillCount = skills.length;
+  push(makeCheck(
+    { id: 'skl_count', category: 'skillEvidence', name: 'Recognisable Skills', weight: 4, severityIfFail: 'critical' },
+    skillCount >= 8 ? 1 : skillCount >= 5 ? 0.75 : skillCount >= 3 ? 0.5 : skillCount >= 1 ? 0.2 : 0,
+    {
+      title: `Found ${skillCount} skills`,
+      description: `Skills (${detectedDomain}): ${skills.slice(0, 8).map(s => s.name).join(', ')}${skillCount > 8 ? '…' : ''}.`
+    },
+    {
+      title: skillCount ? `Only ${skillCount} recognisable skills` : 'No recognisable skills',
+      description: 'ATS software matches named skills and tools. Few were recognised.',
+      recommendation: 'List specific tools and skills (for example Excel, Canva, Python, Tally, customer support) instead of only traits like "hard working".'
+    }
+  ));
 
-  // Check 6.2: Skill Evidence Verification
-  const skillsWithEvidence = skills.filter(s => s.hasEvidence);
-  const hasEvidenceRatio = skillsWithEvidence.length >= 1 || skills.length >= 5;
-  checks.push({
-    id: 'skl_evidence',
-    category: 'skillEvidence',
-    name: 'Skill Supporting Evidence',
-    passed: hasEvidenceRatio,
-    weight: 5,
-    severity: hasEvidenceRatio ? null : 'warning',
-    title: hasEvidenceRatio ? 'Skills supported by context' : 'Skills listed without context in experience',
-    description: hasEvidenceRatio
-      ? `Found supporting evidence for listed skills in experience/projects.`
-      : 'Skills are listed in a section but not mentioned in your experience or project descriptions.',
-    recommendation: hasEvidenceRatio ? null : 'Mention how you applied your skills in your experience bullet points.',
-    example: 'If listing "SEO" as a skill, mention in a bullet point: "Utilized SEO strategies to boost website traffic by 25%."'
+  // A skill counts as shown when it appears in a line describing work.
+  const contentText = contentLines.join(' \n ').toLowerCase();
+  const shown = skills.filter(s => {
+    const name = s.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^a-z0-9])${name}([^a-z0-9]|$)`, 'i').test(contentText);
   });
-
-  // Check 6.3: Domain Relevance (Domain-agnostic check)
-  checks.push({
-    id: 'skl_domain_relevance',
-    category: 'skillEvidence',
-    name: 'Career Domain Context',
-    passed: true,
-    weight: 5,
-    severity: null,
-    title: `Detected Domain: ${detectedDomain}`,
-    description: `Resume successfully parsed under career domain "${detectedDomain}". No technical-only bias applied.`,
-    recommendation: null,
-    example: null
-  });
+  const shownRatio = skillCount ? shown.length / skillCount : 0;
+  push(makeCheck(
+    { id: 'skl_evidence', category: 'skillEvidence', name: 'Skills Shown In Your Work', weight: 6 },
+    skillCount ? shownRatio / 0.5 : 0,
+    {
+      title: 'Skills are backed by your work',
+      description: `${shown.length} of ${skillCount} skills also appear in your experience or project lines.`
+    },
+    {
+      title: 'Skills are listed but not shown',
+      description: `${shown.length} of ${skillCount} skills appear in your experience or project lines. The rest are only listed.`,
+      recommendation: 'For your most important skills, mention where you used them in a project or experience line.',
+      example: 'If you list "Excel", add a line like: "Tracked attendance for 40 volunteers in Excel"'
+    }
+  ));
 
   return checks;
 }
 
 module.exports = {
-  runAtsChecks
+  runAtsChecks,
+  hasQuantity,
+  PASS_AT
 };

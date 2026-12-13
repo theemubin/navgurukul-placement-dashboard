@@ -88,7 +88,7 @@ const Sidebar = ({ isOpen, onClose, onForumCountChange }) => {
             { path: '/student/post-placement-dashboard', icon: ClipboardCheck, label: 'Post-Placement', relatedPaths: ['/student/daily-tracker-history', '/student/post-placement'] },
             { path: '/student/job-readiness', icon: Target, label: 'Job Readiness', badge: pendingReadinessCount },
             { path: '/student/applications?view=personal', icon: ExternalLink, label: 'Self Applications', applicationView: 'personal' },
-            { path: '/student/ats-checker', icon: Sparkles, label: 'ATS Resume Checker' },
+            { path: '/student/ats-checker', icon: Sparkles, label: 'Resume & Cover Letter' },
             { path: '/scam-detector', icon: ShieldCheck, label: 'Scam Detector (Beta)' },
             { path: '/scam-reports', icon: Database, label: 'Scam Reports' }
           ];

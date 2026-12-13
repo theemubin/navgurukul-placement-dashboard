@@ -8,98 +8,161 @@
  * - If AI fails, is rate-limited, or disabled, system falls back to empty enrichment without breaking.
  */
 
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { SchemaType: S } = require('@google/generative-ai');
+const { generateJson } = require('./geminiClient');
 
-function cleanJsonText(rawText) {
-  if (!rawText) return '';
-  return rawText
-    .replace(/```json\n?/gi, '')
-    .replace(/```\n?/gi, '')
-    .trim();
-}
+const RUBRIC_KEYS = ['impact', 'clarity', 'experienceDepth', 'skillProof'];
 
-async function enrichWithAI({ keys, parsedResume }) {
+const RUBRIC_GUIDE = `
+RUBRIC. Rate each dimension 1 to 5 by comparing with these anchors. Be strict:
+most student resumes are a 2 or a 3. A 4 is better than most resumes you see; a 5
+is rare and only when nearly every line meets the description. Do not round up to
+be kind. Ratings are about this resume as written, not the person's potential.
+
+impact (do the lines show what the person did and what came of it?)
+  1 = lists of duties or traits only ("responsible for", "hard working"), no actions
+  2 = some actions but vague ("did a project on marketing", "worked on Excel"), no results or scale
+  3 = clear actions in most lines; few results or numbers
+  4 = most lines have a specific action plus scale or a result
+  5 = nearly every line has a specific action, scale and a result
+
+clarity (grammar, spelling, easy to read in a few seconds)
+  1 = many errors or hard to follow
+  2 = several errors, long or unclear sentences
+  3 = mostly correct with a few errors or awkward lines
+  4 = clean and easy to scan, at most one or two small slips
+  5 = flawless and very easy to scan
+
+experienceDepth (projects, internships, jobs or activities described with what, how and outcome; for freshers, college and community work count fully)
+  1 = nothing described, or titles only
+  2 = entries named with one vague line each
+  3 = entries with what was done, little on how or the outcome
+  4 = most entries say what, how (tools or methods) and an outcome
+  5 = every entry is specific, shows ownership and outcome
+
+skillProof (listed skills are demonstrated in experience/project lines)
+  1 = skills listed with no evidence anywhere
+  2 = one or two skills shown in use, most only listed
+  3 = about half of the key skills shown in use
+  4 = most key skills shown in use with context
+  5 = every key skill is backed by a specific line
+`;
+
+const RESPONSE_SCHEMA = {
+  type: S.OBJECT,
+  properties: {
+    rubric: {
+      type: S.OBJECT,
+      properties: Object.fromEntries(RUBRIC_KEYS.map(k => [k, {
+        type: S.OBJECT,
+        properties: {
+          rating: { type: S.INTEGER, description: '1 to 5, using the anchors' },
+          reason: { type: S.STRING, description: 'One sentence that points to the resume' }
+        },
+        required: ['rating', 'reason']
+      }])),
+      required: RUBRIC_KEYS
+    },
+    weakBullets: {
+      type: S.ARRAY,
+      items: {
+        type: S.OBJECT,
+        properties: {
+          original: { type: S.STRING },
+          issue: { type: S.STRING },
+          suggestedRewrite: { type: S.STRING }
+        },
+        required: ['original', 'issue', 'suggestedRewrite']
+      }
+    },
+    grammarIssues: {
+      type: S.ARRAY,
+      items: {
+        type: S.OBJECT,
+        properties: { text: { type: S.STRING }, suggestion: { type: S.STRING } },
+        required: ['text', 'suggestion']
+      }
+    },
+    topSuggestions: {
+      type: S.ARRAY,
+      items: {
+        type: S.OBJECT,
+        properties: {
+          category: { type: S.STRING, format: 'enum', enum: ['content', 'sections', 'readability', 'experienceQuality', 'skillEvidence'] },
+          suggestion: { type: S.STRING },
+          example: { type: S.STRING },
+          priority: { type: S.STRING, format: 'enum', enum: ['high', 'medium', 'low'] }
+        },
+        required: ['category', 'suggestion', 'priority']
+      }
+    },
+    aiSummary: { type: S.STRING }
+  },
+  required: ['rubric', 'weakBullets', 'grammarIssues', 'topSuggestions', 'aiSummary']
+};
+
+async function enrichWithAI({ keys, parsedResume, strict = false }) {
   if (!keys || !Array.isArray(keys) || keys.length === 0) {
-    console.log('[AIElections] No AI keys configured. Skipping AI enrichment.');
+    if (strict) {
+      const err = new Error('No AI API key configured');
+      err.code = 'NO_API_KEY';
+      throw err;
+    }
+    console.log('[AIEnricher] No AI keys configured. Skipping AI enrichment.');
     return getFallbackEnrichment(parsedResume);
   }
 
-  const models = ['models/gemini-2.0-flash', 'models/gemini-flash-latest', 'gemini-1.5-flash'];
   const resumeSnippet = (parsedResume.rawText || '').slice(0, 15000);
 
   const prompt = `
-You are an expert ATS resume reviewer and career consultant.
-Analyze this resume for domain: ${parsedResume.detectedDomain || 'General'}.
-Is Fresher: ${parsedResume.isFresher ? 'Yes' : 'No'}.
+You are a strict, experienced recruiter reviewing a resume for domain: ${parsedResume.detectedDomain || 'General'}.
+Is Fresher: ${parsedResume.isFresher ? 'Yes (judge against other freshers; college, volunteer and community work count)' : 'No'}.
 
 CRITICAL INSTRUCTIONS:
-1. DO NOT assign a numeric score out of 100. (The score is computed deterministically).
-2. Identify weak bullet points, grammar/phrasing issues, missing domain highlights, and constructive improvement actions.
-3. Return ONLY a valid JSON object matching this schema exactly:
-
-{
-  "weakBullets": [
-    {
-      "original": "exact text from resume",
-      "issue": "why it is weak",
-      "suggestedRewrite": "improved bullet point with active verb and outcome"
-    }
-  ],
-  "grammarIssues": [
-    {
-      "text": "text snippet",
-      "suggestion": "grammar/typo fix"
-    }
-  ],
-  "topSuggestions": [
-    {
-      "category": "content" | "sections" | "readability" | "experienceQuality" | "skillEvidence",
-      "suggestion": "actionable suggestion string",
-      "example": "concrete example string",
-      "priority": "high" | "medium" | "low"
-    }
-  ],
-  "aiSummary": "2-3 sentence overview of resume strengths and main areas to improve."
-}
-
+1. DO NOT give an overall score. Rate only the rubric below; the score is computed from it.
+2. Be honest. Inflated ratings hurt the student: they apply with a weak resume and get rejected.
+3. Each rubric reason must point to something specific in the resume.
+4. List up to 6 of the weakest bullet lines (copy them exactly), every grammar or spelling error you find,
+   and 3 to 5 top suggestions ordered by impact.
+5. aiSummary: 2 to 3 plain sentences. Say the single biggest thing holding this resume back.
+   Do not open with praise if the resume is weak.
+${RUBRIC_GUIDE}
 Resume Text:
 """
 ${resumeSnippet}
 """
 `;
 
-  let lastError = null;
-
-  for (const key of keys) {
-    if (!key) continue;
-    try {
-      const genAI = new GoogleGenerativeAI(key);
-      for (const modelName of models) {
-        try {
-          const model = genAI.getGenerativeModel({ model: modelName });
-          const result = await model.generateContent(prompt);
-          const response = await result.response;
-          const cleanedText = cleanJsonText(response.text());
-          const parsed = JSON.parse(cleanedText);
-
-          return validateAndSanitizeAIOutput(parsed, parsedResume);
-        } catch (modelErr) {
-          lastError = modelErr;
-          continue;
+  try {
+    return await generateJson({
+      keys,
+      prompt,
+      temperature: 0.2,
+      responseSchema: RESPONSE_SCHEMA,
+      label: 'ATSReview',
+      validate: (raw) => {
+        const clean = validateAndSanitizeAIOutput(raw, parsedResume);
+        // The rubric drives part of the score; retry if the model mostly skipped it.
+        // A missing dimension just falls back to the rule score for that category.
+        if (Object.keys(clean.rubric).length < 2) {
+          const err = new SyntaxError('AI review is missing rubric ratings');
+          throw err;
         }
+        return clean;
       }
-    } catch (keyErr) {
-      lastError = keyErr;
-      continue;
-    }
+    });
+  } catch (error) {
+    // Strict callers (the student ATS checker) surface the error so the UI can
+    // ask for a key or explain the failure instead of showing a rules-only score.
+    if (strict) throw error;
+    console.warn('[AIEnricher] AI enrichment failed, falling back to rule-based enrichment:', error.message);
+    return getFallbackEnrichment(parsedResume);
   }
-
-  console.warn('[AIEnricher] AI enrichment failed, falling back to rule-based enrichment:', lastError?.message);
-  return getFallbackEnrichment(parsedResume);
 }
 
 function validateAndSanitizeAIOutput(parsed, parsedResume) {
   const result = {
+    rubric: {},
     weakBullets: [],
     grammarIssues: [],
     topSuggestions: [],
@@ -130,6 +193,14 @@ function validateAndSanitizeAIOutput(parsed, parsedResume) {
       priority: ['high', 'medium', 'low'].includes(ts.priority) ? ts.priority : 'medium'
     })).filter(ts => ts.suggestion);
   }
+
+  RUBRIC_KEYS.forEach(k => {
+    const entry = parsed?.rubric?.[k];
+    const rating = Math.round(Number(entry?.rating));
+    if (rating >= 1 && rating <= 5) {
+      result.rubric[k] = { rating, reason: String(entry?.reason || '').trim().slice(0, 400) };
+    }
+  });
 
   result.aiSummary = String(parsed?.aiSummary || '').trim();
 
@@ -166,5 +237,7 @@ function getFallbackEnrichment(parsedResume) {
 }
 
 module.exports = {
-  enrichWithAI
+  enrichWithAI,
+  validateAndSanitizeAIOutput,
+  RUBRIC_KEYS
 };

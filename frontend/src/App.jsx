@@ -36,7 +36,7 @@ import StudentJobs from './pages/student/Jobs';
 import StudentApplications from './pages/student/Applications';
 import JobDetails from './pages/student/JobDetails';
 import StudentJobReadiness from './pages/student/JobReadiness';
-import AtsResumeChecker from './pages/student/AtsResumeChecker';
+import ResumeCoverLetter from './pages/student/ResumeCoverLetter';
 import PostPlacement from './pages/student/PostPlacement';
 import StudentScamDetector from './pages/student/Scamdetector';
 import ScamReportsRepository from './pages/student/ScamReportsRepository';
@@ -209,7 +209,7 @@ function App() {
         <Route path="post-placement-dashboard" element={<PostPlacement />} />
         <Route path="daily-tracker-history" element={<PostPlacement />} />
         <Route path="post-placement" element={<PostPlacement />} />
-        <Route path="ats-checker" element={<AtsResumeChecker />} />
+        <Route path="ats-checker" element={<ResumeCoverLetter />} />
         <Route path="notifications" element={<Notifications />} />
 
       </Route>
