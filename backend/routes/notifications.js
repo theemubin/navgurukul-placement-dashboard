@@ -1,9 +1,20 @@
 const express = require('express');
 const router = express.Router();
 const Notification = require('../models/Notification');
-const { syncJobAnnouncementsSafely } = require('../services/jobAnnouncementService');
+const {
+  FINISHED_JOB_STATUSES,
+  getJobStatuses,
+  syncJobAnnouncementsSafely
+} = require('../services/jobAnnouncementService');
 const { auth, authorize } = require('../middleware/auth');
 const User = require('../models/User');
+const Job = require('../models/Job');
+const AnnouncementRead = require('../models/AnnouncementRead');
+
+// Excludes announcements whose job is closed or filled (used by the dashboard feeds).
+const finishedJobIdsAmong = async (jobIds) => (jobIds.length
+  ? Job.distinct('_id', { _id: { $in: jobIds }, status: { $in: FINISHED_JOB_STATUSES } })
+  : []);
 
 /**
  * @swagger
@@ -44,7 +55,7 @@ const User = require('../models/User');
  */
 router.get('/', auth, async (req, res) => {
   try {
-    const { unread, type } = req.query;
+    const { unread, type, activeJobsOnly } = req.query;
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
     let query = { recipient: req.userId };
@@ -61,22 +72,42 @@ router.get('/', auth, async (req, res) => {
       if (type === 'job_announcement' && req.user?.role === 'student') {
         await syncJobAnnouncementsSafely(req.userId);
       }
+      if (type === 'job_announcement' && activeJobsOnly === 'true') {
+        const jobIds = await Notification.distinct('relatedEntity.id', query);
+        const finishedJobIds = await finishedJobIdsAmong(jobIds.filter(Boolean));
+        if (finishedJobIds.length) query['relatedEntity.id'] = { $nin: finishedJobIds };
+      }
     }
 
-    const [notifications, total, unreadCount] = await Promise.all([
+    const [notificationDocs, total, unreadCount, typeUnreadCount] = await Promise.all([
       Notification.find(query)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Notification.countDocuments(query),
       Notification.countDocuments({
         recipient: req.userId,
         isRead: false
-      })
+      }),
+      query.type ? Notification.countDocuments({ ...query, isRead: false }) : null
     ]);
+
+    let notifications = notificationDocs;
+    if (type === 'job_announcement') {
+      // metadata.jobStatus is a snapshot from send time; also return the job's status now.
+      const statuses = await getJobStatuses([
+        ...new Set(notificationDocs.map((n) => n.relatedEntity?.id?.toString()).filter(Boolean))
+      ]);
+      notifications = notificationDocs.map((n) => ({
+        ...n,
+        liveJobStatus: statuses.get(n.relatedEntity?.id?.toString()) || null
+      }));
+    }
 
     res.json({
       notifications,
+      typeUnreadCount,
       unreadCount,
       pagination: {
         current: page,
@@ -87,6 +118,38 @@ router.get('/', auth, async (req, res) => {
   } catch (error) {
     console.error('Get notifications error:', error);
     res.status(500).json({ message: 'Server error' });
+  }
+});
+
+/**
+ * @swagger
+ * /api/notifications/job-announcements/campus/read:
+ *   put:
+ *     summary: Mark campus job announcements as read for the current Campus PoC
+ *     tags: [Notifications]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.put('/job-announcements/campus/read', auth, authorize('campus_poc'), async (req, res) => {
+  try {
+    const keys = Array.isArray(req.body?.announcementIds)
+      ? [...new Set(req.body.announcementIds.filter((key) => typeof key === 'string' && key && key.length <= 2000))].slice(0, 100)
+      : [];
+    if (keys.length === 0) return res.status(400).json({ message: 'announcementIds is required' });
+
+    const now = new Date();
+    await AnnouncementRead.bulkWrite(keys.map((announcementKey) => ({
+      updateOne: {
+        filter: { user: req.userId, announcementKey },
+        update: { $setOnInsert: { user: req.userId, announcementKey, readAt: now } },
+        upsert: true
+      }
+    })), { ordered: false });
+
+    res.json({ message: 'Announcements marked as read', count: keys.length });
+  } catch (error) {
+    console.error('Mark campus announcements read error:', error);
+    res.status(500).json({ message: 'Unable to mark announcements as read' });
   }
 });
 
@@ -128,9 +191,16 @@ router.get('/job-announcements/campus', auth, authorize('campus_poc'), async (re
 
     const studentsById = new Map(students.map((student) => [student._id.toString(), student]));
 
+    const baseMatch = { type: 'job_announcement', recipient: { $in: students.map((student) => student._id) } };
+    if (req.query.activeJobsOnly !== 'false') {
+      const jobIds = await Notification.distinct('relatedEntity.id', baseMatch);
+      const finishedJobIds = await finishedJobIdsAmong(jobIds.filter(Boolean));
+      if (finishedJobIds.length) baseMatch['relatedEntity.id'] = { $nin: finishedJobIds };
+    }
+
     // Each student holds their own copy; collapse the copies back into one row per announcement.
     const grouped = await Notification.aggregate([
-      { $match: { type: 'job_announcement', recipient: { $in: students.map((student) => student._id) } } },
+      { $match: baseMatch },
       { $sort: { createdAt: -1 } },
       {
         $group: {
@@ -158,9 +228,19 @@ router.get('/job-announcements/campus', auth, authorize('campus_poc'), async (re
       { $limit: limit }
     ]);
 
+    const [statuses, reads] = await Promise.all([
+      getJobStatuses([...new Set(grouped.map((a) => a.jobId?.toString()).filter(Boolean))]),
+      AnnouncementRead.find({ user: req.userId, announcementKey: { $in: grouped.map((a) => a._id) } })
+        .select('announcementKey')
+        .lean()
+    ]);
+    const readKeys = new Set(reads.map((read) => read.announcementKey));
+
     res.json({
       announcements: grouped.map((announcement) => ({
         _id: announcement._id,
+        isRead: readKeys.has(announcement._id),
+        liveJobStatus: statuses.get(announcement.jobId?.toString()) || null,
         title: announcement.title,
         message: announcement.message,
         jobId: announcement.jobId,
@@ -253,10 +333,16 @@ router.put('/:id/read', auth, async (req, res) => {
  */
 router.put('/read-all', auth, async (req, res) => {
   try {
-    await Notification.updateMany(
-      { recipient: req.userId, isRead: false },
-      { isRead: true, readAt: new Date() }
-    );
+    const filter = { recipient: req.userId, isRead: false };
+    const { type } = req.query;
+    if (typeof type === 'string' && type) {
+      if (!Notification.schema.path('type').enumValues.includes(type)) {
+        return res.status(400).json({ message: 'Invalid notification type' });
+      }
+      filter.type = type;
+    }
+
+    await Notification.updateMany(filter, { isRead: true, readAt: new Date() });
 
     res.json({ message: 'All notifications marked as read' });
   } catch (error) {

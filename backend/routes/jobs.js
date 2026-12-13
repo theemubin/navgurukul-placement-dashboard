@@ -813,6 +813,26 @@ router.get('/:id', auth, async (req, res) => {
     }, {}));
 
     const jobObj = job.toObject();
+
+    // Students only see the announcements that were sent to them.
+    if (req.user?.role === 'student' && Array.isArray(jobObj.timeline)
+      && jobObj.timeline.some((event) => event.event === 'announcement')) {
+      const received = await Notification.find({
+        recipient: req.userId,
+        type: 'job_announcement',
+        'relatedEntity.id': job._id
+      }).select('message metadata relatedEntity').lean();
+      const receivedIds = new Set(received
+        .map((notification) => notification.metadata?.announcementId?.toString())
+        .filter(Boolean));
+      const receivedLegacy = new Set(received.map((notification) => notification.message));
+      jobObj.timeline = jobObj.timeline.filter((event) => {
+        if (event.event !== 'announcement') return true;
+        const id = event.metadata?.announcementId?.toString();
+        return id ? receivedIds.has(id) : receivedLegacy.has(event.description);
+      });
+    }
+
     jobObj.statusCounts = statusMap;
     // applicationCount for backward compatibility with dashboard (exclude withdrawn status)
     jobObj.applicationCount = Object.keys(statusMap)
@@ -1752,6 +1772,27 @@ router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
 
     if (discordFailed && !announcementSaved) {
       return res.status(502).json({ message: 'Unable to send Discord message or save the student announcement', discord: result });
+    }
+
+    // Record the announcement in the Job Journey so the timeline stays complete.
+    try {
+      await Job.updateOne({ _id: job._id }, {
+        $push: {
+          timeline: {
+            event: 'announcement',
+            description: req.body.message.trim(),
+            changedBy: req.userId,
+            changedAt: new Date(),
+            metadata: {
+              announcementId,
+              announcedBy,
+              recipientCount: announcementSaved ? announcementRecipients.length : 0
+            }
+          }
+        }
+      });
+    } catch (timelineError) {
+      console.error('Failed to add announcement to job timeline:', timelineError);
     }
 
     const failedDeliveries = result.deliveries.filter((delivery) => delivery.error);

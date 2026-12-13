@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { notificationAPI } from '../../services/api';
+import toast from 'react-hot-toast';
 import AnnouncementFeed from '../../components/common/AnnouncementFeed';
 
 // Unread first, then newest. The order is fixed at load so rows don't jump when marked read.
@@ -30,7 +31,7 @@ const JobAnnouncements = () => {
     fetchAnnouncements();
   }, [fetchAnnouncements]);
 
-  const markSeen = useCallback(async (item) => {
+  const markRead = useCallback(async (item) => {
     try {
       await notificationAPI.markAsRead(item._id);
       setAnnouncements((current) => current.map((announcement) => (
@@ -38,6 +39,17 @@ const JobAnnouncements = () => {
       )));
     } catch (markError) {
       console.error('Error marking announcement as read:', markError);
+      toast.error('Could not mark the announcement as read.');
+    }
+  }, []);
+
+  const markAllRead = useCallback(async () => {
+    try {
+      await notificationAPI.markAllJobAnnouncementsRead();
+      setAnnouncements((current) => current.map((announcement) => ({ ...announcement, isRead: true, isUnread: false })));
+    } catch (markError) {
+      console.error('Error marking announcements as read:', markError);
+      toast.error('Could not mark announcements as read.');
     }
   }, []);
 
@@ -47,7 +59,8 @@ const JobAnnouncements = () => {
       loading={loading}
       error={error}
       onRetry={fetchAnnouncements}
-      onSeen={markSeen}
+      onMarkRead={markRead}
+      onMarkAllRead={markAllRead}
     />
   );
 };

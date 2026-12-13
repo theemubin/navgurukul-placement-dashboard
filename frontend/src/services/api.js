@@ -439,8 +439,10 @@ export const questionAPI = {
 // Notification APIs
 export const notificationAPI = {
   getNotifications: createCachedGetter((params) => api.get('/notifications', { params }), { ttl: 30 * 1000 }),
-  getJobAnnouncements: () => api.get('/notifications', { params: { type: 'job_announcement', limit: 20 } }),
+  getJobAnnouncements: () => api.get('/notifications', { params: { type: 'job_announcement', limit: 20, activeJobsOnly: true } }),
+  markAllJobAnnouncementsRead: () => api.put('/notifications/read-all', null, { params: { type: 'job_announcement' } }),
   getCampusJobAnnouncements: () => api.get('/notifications/job-announcements/campus'),
+  markCampusJobAnnouncementsRead: (announcementIds) => api.put('/notifications/job-announcements/campus/read', { announcementIds }),
   getUnreadCount: () => api.get('/notifications/unread-count'),
   markAsRead: (id) => api.put(`/notifications/${id}/read`),
   markAllAsRead: () => api.put('/notifications/read-all'),

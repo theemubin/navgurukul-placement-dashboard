@@ -1,10 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
-import { ArrowUpRight, CalendarDays, Megaphone, RefreshCw, UserRound } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Check, CheckCheck, Megaphone, RefreshCw, UserRound } from 'lucide-react';
 
 const COLLAPSED_COUNT = 3;
-const SEEN_DELAY_MS = 2500;
 
 const formatDateLabel = (value) => {
   const date = new Date(value);
@@ -55,42 +54,22 @@ const AnnouncementMessage = ({ id, message }) => {
   );
 };
 
-/** Calls onSeen once the row has stayed on screen for a moment. */
-const useSeenOnScreen = (enabled, onSeen) => {
-  const ref = useRef(null);
-  const onSeenRef = useRef(onSeen);
-  onSeenRef.current = onSeen;
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!enabled || !element || typeof IntersectionObserver === 'undefined') return undefined;
-
-    let timeoutId;
-    const observer = new IntersectionObserver(([entry]) => {
-      window.clearTimeout(timeoutId);
-      if (entry.isIntersecting) {
-        timeoutId = window.setTimeout(() => onSeenRef.current?.(), SEEN_DELAY_MS);
-      }
-    }, { threshold: 0.6 });
-    observer.observe(element);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-      observer.disconnect();
-    };
-  }, [enabled]);
-
-  return ref;
-};
-
-const AnnouncementRow = ({ item, onSeen, renderExtra }) => {
+const AnnouncementRow = ({ item, onMarkRead, renderExtra }) => {
   const metadata = item.metadata || {};
-  const jobStatus = metadata.jobStatus?.replace(/_/g, ' ');
-  const rowRef = useSeenOnScreen(Boolean(onSeen) && item.isUnread, () => onSeen(item));
+  const jobStatus = (item.liveJobStatus || metadata.jobStatus)?.replace(/_/g, ' ');
+  const [marking, setMarking] = useState(false);
+
+  const markRead = async () => {
+    setMarking(true);
+    try {
+      await onMarkRead(item);
+    } finally {
+      setMarking(false);
+    }
+  };
 
   return (
     <li
-      ref={rowRef}
       className={`relative px-4 py-3.5 sm:px-5 ${item.isUnread ? 'bg-primary-50/50' : ''}`}
     >
       {item.isUnread && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary-500" />}
@@ -124,15 +103,28 @@ const AnnouncementRow = ({ item, onSeen, renderExtra }) => {
           </div>
           {renderExtra?.(item)}
         </div>
-        {item.link && (
-          <Link
-            to={item.link}
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-xl border border-primary-200 bg-white px-3 py-1.5 text-xs font-bold text-primary-700 transition hover:border-primary-300 hover:bg-primary-50"
-          >
-            {item.linkLabel || 'View job'}
-            <ArrowUpRight size={14} />
-          </Link>
-        )}
+        <div className="flex shrink-0 flex-row gap-2 self-start sm:flex-col sm:items-stretch">
+          {item.link && (
+            <Link
+              to={item.link}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary-200 bg-white px-3 py-1.5 text-xs font-bold text-primary-700 transition hover:border-primary-300 hover:bg-primary-50"
+            >
+              {item.linkLabel || 'View job'}
+              <ArrowUpRight size={14} />
+            </Link>
+          )}
+          {item.isUnread && onMarkRead && (
+            <button
+              type="button"
+              onClick={markRead}
+              disabled={marking}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 disabled:opacity-60"
+            >
+              <Check size={14} />
+              Mark as read
+            </button>
+          )}
+        </div>
       </div>
     </li>
   );
@@ -142,7 +134,7 @@ const AnnouncementRow = ({ item, onSeen, renderExtra }) => {
  * Stacked list of placement announcements, unread first. Shows three, with "Show all" for the rest.
  *
  * items: [{ _id, title, message, link, linkLabel?, metadata, createdAt, isUnread }]
- * onSeen(item): optional, called when an unread row has been on screen for a moment.
+ * onMarkRead(item) / onMarkAllRead(): optional; show "Mark as read" and "Mark all as read".
  * renderExtra(item): optional, extra content under a row (e.g. which students received it).
  */
 const AnnouncementFeed = ({
@@ -150,7 +142,8 @@ const AnnouncementFeed = ({
   loading,
   error,
   onRetry,
-  onSeen,
+  onMarkRead,
+  onMarkAllRead,
   renderExtra,
   title = 'Placement announcements',
   subtitle = 'Updates from your placement team',
@@ -158,6 +151,7 @@ const AnnouncementFeed = ({
   emptyMessage = 'No announcements yet.'
 }) => {
   const [showAll, setShowAll] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
 
   if (loading && items.length === 0) {
     return <div className="h-28 animate-pulse rounded-2xl border border-primary-100 bg-primary-50/60" aria-label="Loading announcements" />;
@@ -200,9 +194,30 @@ const AnnouncementFeed = ({
           </div>
         </div>
         {unreadCount > 0 && (
-          <span className="shrink-0 rounded-full bg-primary-600 px-2.5 py-1 text-[11px] font-bold text-white">
-            {unreadCount} new
-          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="rounded-full bg-primary-600 px-2.5 py-1 text-[11px] font-bold text-white">
+              {unreadCount} new
+            </span>
+            {onMarkAllRead && (
+              <button
+                type="button"
+                disabled={markingAll}
+                onClick={async () => {
+                  setMarkingAll(true);
+                  try {
+                    await onMarkAllRead();
+                  } finally {
+                    setMarkingAll(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-primary-700 hover:bg-primary-100 disabled:opacity-60"
+              >
+                <CheckCheck size={14} />
+                <span className="hidden sm:inline">Mark all as read</span>
+                <span className="sm:hidden">All read</span>
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -211,7 +226,7 @@ const AnnouncementFeed = ({
       ) : (
         <ul className="divide-y divide-gray-100">
           {visibleItems.map((item) => (
-            <AnnouncementRow key={item._id} item={item} onSeen={onSeen} renderExtra={renderExtra} />
+            <AnnouncementRow key={item._id} item={item} onMarkRead={onMarkRead} renderExtra={renderExtra} />
           ))}
         </ul>
       )}

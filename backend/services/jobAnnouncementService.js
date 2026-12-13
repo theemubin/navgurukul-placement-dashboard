@@ -1,6 +1,10 @@
 const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
 const Application = require('../models/Application');
+const Job = require('../models/Job');
+
+// Announcements for these jobs drop off the dashboard feeds (they stay on the Notifications page).
+const FINISHED_JOB_STATUSES = ['closed', 'filled'];
 
 // Same rule the coordinator "Send message" flow uses to pick recipients.
 const INACTIVE_APPLICATION_STATUSES = ['rejected', 'withdrawn'];
@@ -87,7 +91,20 @@ const syncJobAnnouncementsSafely = async (studentId, options) => {
 
 const newAnnouncementId = () => new mongoose.Types.ObjectId();
 
+/** Current status of each job, as a Map of jobId string -> status. */
+const getJobStatuses = async (jobIds) => {
+  if (!jobIds?.length) return new Map();
+  const jobs = await Job.find({ _id: { $in: jobIds } }).select('status').lean();
+  return new Map(jobs.map((job) => [job._id.toString(), job.status]));
+};
+
+const isFinishedJobStatus = (status) => FINISHED_JOB_STATUSES.includes(status);
+
 module.exports = {
+  FINISHED_JOB_STATUSES,
+  announcementKey,
+  getJobStatuses,
+  isFinishedJobStatus,
   syncJobAnnouncementsForStudent,
   syncJobAnnouncementsSafely,
   newAnnouncementId

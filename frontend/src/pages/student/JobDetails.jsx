@@ -6,7 +6,7 @@ import { LoadingSpinner, StatusBadge, Modal, LiveTimer } from '../../components/
 import {
   ArrowLeft, Briefcase, MapPin, IndianRupee, Calendar, Clock,
   Users, Building, Globe, CheckCircle, AlertCircle, Heart, XCircle,
-  TrendingUp, Award, GraduationCap, MessageCircle, Send, User, History, Check, Trash, Home, Eye, Bell, FileText
+  TrendingUp, Award, GraduationCap, MessageCircle, Send, User, History, Check, Trash, Home, Eye, Bell, FileText, Megaphone
 } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
@@ -989,8 +989,16 @@ const JobDetails = () => {
                     let displayTitle = desc;
                     let displayIcon = <div className="w-2 h-2 bg-primary-400 rounded-full" />;
                     let meta = null;
+                    let body = null;
+                    let dateFormat = 'MMM dd, yyyy';
 
-                    if (desc.includes('Bulk update performed')) {
+                    if (event.event === 'announcement') {
+                      displayTitle = 'Placement team announcement';
+                      displayIcon = <Megaphone className="w-3 h-3 text-primary-600" />;
+                      meta = `by ${event.metadata?.announcedBy || 'Placement Team'}`;
+                      body = desc;
+                      dateFormat = 'MMM dd, yyyy · h:mm a';
+                    } else if (desc.includes('Bulk update performed')) {
                       const actionMatch = desc.match(/action=([^,]+)/);
                       const updatedMatch = desc.match(/updated=(\d+)/);
                       const count = updatedMatch ? updatedMatch[1] : '0';
@@ -1022,11 +1030,16 @@ const JobDetails = () => {
                         <div className="absolute left-0 top-1 w-6 h-6 rounded-full border-2 border-white bg-white shadow-sm flex items-center justify-center z-10">
                           {displayIcon}
                         </div>
-                        <div className="bg-white p-3 rounded-xl border border-gray-100 shadow-sm transition-all hover:shadow-md">
+                        <div className={`p-3 rounded-xl border shadow-sm transition-all hover:shadow-md ${
+                          event.event === 'announcement' ? 'bg-primary-50/60 border-primary-100' : 'bg-white border-gray-100'
+                        }`}>
                           <p className="text-sm font-bold text-gray-800">{displayTitle}</p>
+                          {body && (
+                            <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-gray-700">{body}</p>
+                          )}
                           <div className="flex items-center gap-2 mt-1">
                             <p className="text-[10px] font-medium text-gray-400 uppercase tracking-tighter">
-                              {format(new Date(event.changedAt), 'MMM dd, yyyy')}
+                              {format(new Date(event.changedAt), dateFormat)}
                             </p>
                             {meta && (
                               <>

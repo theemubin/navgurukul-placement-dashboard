@@ -190,7 +190,7 @@ const jobSchema = new mongoose.Schema({
   timeline: [{
     event: {
       type: String,
-      enum: ['created', 'status_changed', 'deadline_extended', 'positions_updated', 'coordinator_assigned', 'custom']
+      enum: ['created', 'status_changed', 'deadline_extended', 'positions_updated', 'coordinator_assigned', 'announcement', 'custom']
     },
     description: String,
     changedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -263,5 +263,27 @@ jobSchema.index({
 jobSchema.index({ status: 1, createdAt: -1 });
 jobSchema.index({ status: 1, applicationDeadline: 1 });
 jobSchema.index({ coordinator: 1, createdAt: -1 });
+
+// When a job closes or fills, its announcements stop being "new" for everyone who received them.
+const FINISHED_JOB_STATUSES = ['closed', 'filled'];
+jobSchema.pre('save', function rememberJobFinishing(next) {
+  this.$locals.justFinished = !this.isNew
+    && this.isModified('status')
+    && FINISHED_JOB_STATUSES.includes(this.status);
+  next();
+});
+jobSchema.post('save', async function markAnnouncementsReadOnFinish(doc) {
+  if (!doc.$locals?.justFinished) return;
+  try {
+    // Required lazily to avoid a circular require between the models.
+    const Notification = require('./Notification');
+    await Notification.updateMany(
+      { type: 'job_announcement', 'relatedEntity.id': doc._id, isRead: false },
+      { isRead: true, readAt: new Date() }
+    );
+  } catch (error) {
+    console.error('Failed to clear announcements for finished job:', error);
+  }
+});
 
 module.exports = mongoose.model('Job', jobSchema);

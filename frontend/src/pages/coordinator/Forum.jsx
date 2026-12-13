@@ -47,7 +47,10 @@ const JourneyStep = ({ event, isLast }) => {
         interviewing: { icon: '🎤', color: 'bg-blue-100 text-blue-600' },
         filled: { icon: '🏆', color: 'bg-purple-100 text-purple-600' },
         closed: { icon: '🔒', color: 'bg-gray-100 text-gray-500' },
+        announcement: { icon: '📣', color: 'bg-primary-100 text-primary-600' },
     };
+    // Timeline events store their time in changedAt.
+    const eventTime = event.changedAt || event.createdAt;
     const cfg = icons[event.event] || { icon: '•', color: 'bg-gray-100 text-gray-500' };
     return (
         <div className="flex gap-3">
@@ -62,10 +65,15 @@ const JourneyStep = ({ event, isLast }) => {
                     {(event.event || '').replace(/_/g, ' ')}
                 </p>
                 {event.description && (
-                    <p className="text-[10px] text-gray-400 mt-0.5 leading-relaxed">{event.description}</p>
+                    <p className={`text-[10px] mt-0.5 leading-relaxed ${event.event === 'announcement' ? 'text-gray-600 whitespace-pre-line line-clamp-3' : 'text-gray-400'}`}>
+                        {event.description}
+                    </p>
+                )}
+                {event.event === 'announcement' && event.metadata?.announcedBy && (
+                    <p className="text-[10px] text-gray-400 mt-0.5">by {event.metadata.announcedBy}</p>
                 )}
                 <p className="text-[10px] text-gray-300 mt-0.5">
-                    {event.createdAt ? formatDistanceToNow(new Date(event.createdAt), { addSuffix: true }) : ''}
+                    {eventTime ? formatDistanceToNow(new Date(eventTime), { addSuffix: true }) : ''}
                 </p>
             </div>
         </div>
@@ -282,7 +290,9 @@ const CompanyPanel = ({ companyName, questions, jobs }) => {
                             <Activity className="w-3 h-3" /> Job Journey
                         </p>
                         <div className="space-y-0">
-                            {[...job0.timeline].reverse().slice(0, 6).map((event, i, arr) => (
+                            {[...job0.timeline]
+                                .sort((a, b) => new Date(b.changedAt || b.createdAt || 0) - new Date(a.changedAt || a.createdAt || 0))
+                                .slice(0, 6).map((event, i, arr) => (
                                 <JourneyStep key={i} event={event} isLast={i === arr.length - 1} />
                             ))}
                         </div>

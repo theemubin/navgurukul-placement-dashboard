@@ -1,32 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Users } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { notificationAPI } from '../../services/api';
-import { useAuth } from '../../context/AuthContext';
 import AnnouncementFeed from '../../components/common/AnnouncementFeed';
 
 const PREVIEW_NAMES = 3;
-
-// PoCs don't get their own notification copies, so "seen" is tracked per browser.
-const MAX_SEEN_IDS = 300;
-const seenKey = (userId) => `poc-announcements-seen:${userId}`;
-const readSeenIds = (userId) => {
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(seenKey(userId)) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-};
-const addSeenId = (userId, id) => {
-  const ids = readSeenIds(userId).filter((seenId) => seenId !== id);
-  ids.push(id);
-  try {
-    window.localStorage.setItem(seenKey(userId), JSON.stringify(ids.slice(-MAX_SEEN_IDS)));
-  } catch {
-    // Storage full or blocked: the row just shows as new again next time.
-  }
-};
 
 const StudentRecipients = ({ students }) => {
   const [open, setOpen] = useState(false);
@@ -71,8 +50,6 @@ const StudentRecipients = ({ students }) => {
 };
 
 const CampusJobAnnouncements = () => {
-  const { user } = useAuth();
-  const userId = user?._id || user?.id || 'me';
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -82,9 +59,9 @@ const CampusJobAnnouncements = () => {
     setError('');
     try {
       const response = await notificationAPI.getCampusJobAnnouncements();
-      const seenIds = new Set(readSeenIds(userId));
+      // Unread first, then newest. The order is fixed at load so rows don't jump when marked read.
       const items = (response.data.announcements || [])
-        .map((announcement) => ({ ...announcement, isUnread: !seenIds.has(announcement._id) }))
+        .map((announcement) => ({ ...announcement, isUnread: !announcement.isRead }))
         .sort((a, b) => (Number(b.isUnread) - Number(a.isUnread)) || (new Date(b.createdAt) - new Date(a.createdAt)));
       setAnnouncements(items);
     } catch (fetchError) {
@@ -93,18 +70,26 @@ const CampusJobAnnouncements = () => {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, []);
 
   useEffect(() => {
     fetchAnnouncements();
   }, [fetchAnnouncements]);
 
-  const markSeen = useCallback((item) => {
-    addSeenId(userId, item._id);
-    setAnnouncements((current) => current.map((announcement) => (
-      announcement._id === item._id ? { ...announcement, isUnread: false } : announcement
-    )));
-  }, [userId]);
+  // Read state is stored on the server, so it follows the PoC across devices.
+  const markRead = useCallback(async (ids) => {
+    if (ids.length === 0) return;
+    try {
+      await notificationAPI.markCampusJobAnnouncementsRead(ids);
+      const idSet = new Set(ids);
+      setAnnouncements((current) => current.map((announcement) => (
+        idSet.has(announcement._id) ? { ...announcement, isRead: true, isUnread: false } : announcement
+      )));
+    } catch (markError) {
+      console.error('Error marking announcements as read:', markError);
+      toast.error('Could not mark announcements as read.');
+    }
+  }, []);
 
   return (
     <AnnouncementFeed
@@ -112,7 +97,8 @@ const CampusJobAnnouncements = () => {
       loading={loading}
       error={error}
       onRetry={fetchAnnouncements}
-      onSeen={markSeen}
+      onMarkRead={(item) => markRead([item._id])}
+      onMarkAllRead={() => markRead(announcements.filter((item) => item.isUnread).map((item) => item._id))}
       renderExtra={(item) => <StudentRecipients students={item.students} />}
       subtitle="Coordinator updates sent to students from your campuses"
     />
