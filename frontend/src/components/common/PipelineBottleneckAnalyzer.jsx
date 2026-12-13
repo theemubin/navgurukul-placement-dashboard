@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useSchools } from '../../context/SchoolsContext';
-import { applicationAPI, campusAPI } from '../../services/api';
+import { applicationAPI, campusAPI, userAPI } from '../../services/api';
 import { Card, LoadingSpinner, Badge, Button } from './UIComponents';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
@@ -9,9 +9,25 @@ import {
 import {
   AlertTriangle, Filter, Search, UserCheck, Clock, CheckCircle, XCircle,
   ChevronDown, ChevronUp, AlertCircle, Sparkles, Briefcase,
-  Layers, User, ArrowRight, Phone, Mail, Award, ShieldAlert
+  Layers, User, ArrowRight, Phone, Mail, Award, ShieldAlert, MapPin
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+// Student statuses offered as filters (spelling variants are matched on the server).
+const STUDENT_STATUS_OPTIONS = [
+  { value: 'Active', label: 'Active' },
+  { value: 'InActive', label: 'Inactive' },
+  { value: 'Long Leave', label: 'Long Leave' },
+  { value: 'Dropout', label: 'Dropout' },
+  { value: 'Placed', label: 'Placed' },
+  { value: 'Placed Without Offer-Letter', label: 'Placed (no offer letter)' },
+  { value: 'Intern (In Campus)', label: 'Intern (In Campus)' },
+  { value: 'Intern (Out Campus)', label: 'Intern (Out Campus)' },
+  { value: 'Internship Paid', label: 'Internship (Paid)' },
+  { value: 'Internship Unpaid', label: 'Internship (Unpaid)' },
+  { value: 'Paid Project', label: 'Paid Project' },
+  { value: 'Completed-Opted out for placement', label: 'Completed / Opted out' }
+];
 
 const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false }) => {
   const { user } = useAuth();
@@ -24,7 +40,9 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
 
   // Global Filters
   const [campuses, setCampuses] = useState([]);
-  const [selectedCampus, setSelectedCampus] = useState(isPoC ? (user?.campus?._id || user?.campus || '') : '');
+  // '' means every campus in scope (all campuses, or all of a PoC's own campuses).
+  const [selectedCampus, setSelectedCampus] = useState('');
+  const [selectedStudentStatus, setSelectedStudentStatus] = useState('');
   const [minDays, setMinDays] = useState(7);
   const [searchQuery, setSearchQuery] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -137,14 +155,14 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
     if (activeView === 'overall') {
       fetchBottlenecks();
     }
-  }, [activeView, selectedCampus, minDays]);
+  }, [activeView, selectedCampus, minDays, selectedStudentStatus]);
 
   // Fetch Stagnant Students list only after the user applies the search or changes a filter
   useEffect(() => {
     if (activeView === 'student360') {
       fetchStagnantStudents();
     }
-  }, [activeView, selectedCampus, minDays, selectedStatus, selectedSchool, appliedSearch]);
+  }, [activeView, selectedCampus, minDays, selectedStatus, selectedSchool, appliedSearch, selectedStudentStatus]);
 
   // Fetch Student 360 report when student selected
   useEffect(() => {
@@ -155,8 +173,22 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
 
   const fetchCampuses = async () => {
     try {
-      const res = await campusAPI.getCampuses();
-      setCampuses(res.data || []);
+      if (isPoC) {
+        // PoCs can only narrow down to their own campuses. Read them live (the session copy of the
+        // user can be stale), plus their home campus, which the server also counts as theirs.
+        const [campusesRes, managedRes] = await Promise.all([
+          campusAPI.getCampuses(),
+          userAPI.getManagedCampuses()
+        ]);
+        const ownIds = new Set([
+          ...(managedRes.data?.managedCampuses || []).map((campus) => String(campus?._id || campus)),
+          ...(user?.campus ? [String(user.campus?._id || user.campus)] : [])
+        ]);
+        setCampuses((campusesRes.data || []).filter((campus) => ownIds.has(String(campus._id))));
+      } else {
+        const res = await campusAPI.getCampuses();
+        setCampuses(res.data || []);
+      }
     } catch (err) {
       console.error('Failed to load campuses:', err);
     }
@@ -167,6 +199,7 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
     try {
       const res = await applicationAPI.getPipelineBottlenecks({
         campus: selectedCampus || undefined,
+        studentStatus: selectedStudentStatus || undefined,
         minDays
       });
       setBottleneckData(res.data);
@@ -185,6 +218,7 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
         campus: selectedCampus || undefined,
         minDays,
         stage: selectedStatus || undefined,
+        studentStatus: selectedStudentStatus || undefined,
         school: selectedSchool || undefined,
         search: appliedSearch || undefined,
         limit: 12
@@ -341,22 +375,46 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
           <span>Filters:</span>
         </div>
 
-        {/* Campus Filter */}
-        {!isPoC && (
+        {/* Campus Filter. A PoC with a single campus sees it as a fixed label. */}
+        {isPoC && campuses.length === 1 ? (
           <div className="flex items-center gap-2">
-            <label className="text-xs font-medium text-gray-500">Campus:</label>
+            <span className="text-xs font-medium text-gray-500">Campus:</span>
+            <span className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-semibold text-gray-700">
+              {campuses[0].name}
+            </span>
+          </div>
+        ) : (!isPoC || campuses.length > 1) && (
+          <div className="flex items-center gap-2">
+            <label htmlFor="bottleneck-campus" className="text-xs font-medium text-gray-500">Campus:</label>
             <select
+              id="bottleneck-campus"
               value={selectedCampus}
               onChange={(e) => setSelectedCampus(e.target.value)}
               className="text-sm border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 py-1.5 px-3 bg-white border"
             >
-              <option value="">All Campuses</option>
+              <option value="">{isPoC ? 'All My Campuses' : 'All Campuses'}</option>
               {campuses.map(c => (
                 <option key={c._id} value={c._id}>{c.name}</option>
               ))}
             </select>
           </div>
         )}
+
+        {/* Student Status Filter */}
+        <div className="flex items-center gap-2">
+          <label htmlFor="bottleneck-student-status" className="text-xs font-medium text-gray-500">Student status:</label>
+          <select
+            id="bottleneck-student-status"
+            value={selectedStudentStatus}
+            onChange={(e) => setSelectedStudentStatus(e.target.value)}
+            className="text-sm border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 py-1.5 px-3 bg-white border"
+          >
+            <option value="">All Students</option>
+            {STUDENT_STATUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </div>
 
         {/* Days Threshold Filter */}
         <div className="flex items-center gap-2">
@@ -411,15 +469,16 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
               </Button>
             </div>
 
-            {/* Status Filter */}
+            {/* Application Stage Filter */}
             <div className="flex items-center gap-2">
-              <label className="text-xs font-medium text-gray-500">Status:</label>
+              <label htmlFor="bottleneck-app-stage" className="text-xs font-medium text-gray-500">Application stage:</label>
               <select
+                id="bottleneck-app-stage"
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
                 className="text-sm border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 py-1.5 px-3 bg-white border"
               >
-                <option value="">All Statuses</option>
+                <option value="">All Stages</option>
                 <option value="applied">Applied</option>
                 <option value="interested">Interested</option>
                 <option value="application_stage">Application Stage</option>
@@ -434,6 +493,40 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
         )}
 
       </div>
+
+      {/* DATA SCOPE: which campuses (and students) the numbers below cover */}
+      {(() => {
+        const selected = campuses.find((campus) => String(campus._id) === String(selectedCampus));
+        const campusNames = selected ? [selected.name] : campuses.map((campus) => campus.name);
+        const statusLabel = STUDENT_STATUS_OPTIONS.find((option) => option.value === selectedStudentStatus)?.label;
+        let scopeLabel;
+        if (selected) scopeLabel = selected.name;
+        else if (!isPoC) scopeLabel = 'All campuses';
+        else if (campusNames.length > 0) scopeLabel = campusNames.join(', ');
+        else scopeLabel = 'Your campuses';
+
+        return (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-2.5 text-sm text-indigo-900"
+          >
+            <MapPin className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
+            <span>
+              Showing data for{' '}
+              <span className="font-bold">{scopeLabel}</span>
+              {isPoC && !selected && campusNames.length > 1 && (
+                <span className="text-indigo-700"> ({campusNames.length} campuses)</span>
+              )}
+              {statusLabel && (
+                <>
+                  {' · '}
+                  <span className="font-bold">{statusLabel}</span> students only
+                </>
+              )}
+            </span>
+          </div>
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* VIEW A: OVERALL FUNNEL ANALYTICS (MACRO VIEW) */}
@@ -468,6 +561,64 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
                   <p className="text-3xl font-bold text-gray-700 mt-2">{bottleneckData.totalRejected}</p>
                 </div>
               </div>
+
+              {/* CAMPUS-WISE COMPARISON */}
+              {bottleneckData.campusBreakdown?.length > 1 && (
+                <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                  <div className="p-5 border-b border-gray-100">
+                    <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                      <Layers className="w-5 h-5 text-indigo-600" />
+                      Campus-wise Stagnation
+                    </h3>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Sorted by stagnant applications. Select a campus to focus the analysis on it.
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+                        <tr>
+                          <th scope="col" className="px-5 py-3 text-left font-semibold">Campus</th>
+                          <th scope="col" className="px-4 py-3 text-right font-semibold">Students</th>
+                          <th scope="col" className="px-4 py-3 text-right font-semibold">Applications</th>
+                          <th scope="col" className="px-4 py-3 text-right font-semibold">Stagnant</th>
+                          <th scope="col" className="px-4 py-3 text-left font-semibold">Stagnant share</th>
+                          <th scope="col" className="px-4 py-3 text-right font-semibold">Offers</th>
+                          <th scope="col" className="px-4 py-3 text-right font-semibold">Rejected</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {bottleneckData.campusBreakdown.map((row) => (
+                          <tr key={row.campusId} className="hover:bg-indigo-50/40">
+                            <th scope="row" className="px-5 py-3 text-left font-semibold text-gray-900">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedCampus(row.campusId)}
+                                className="text-left text-indigo-700 hover:underline"
+                              >
+                                {row.campus}
+                              </button>
+                            </th>
+                            <td className="px-4 py-3 text-right tabular-nums text-gray-700">{row.students}</td>
+                            <td className="px-4 py-3 text-right tabular-nums text-gray-700">{row.applications}</td>
+                            <td className="px-4 py-3 text-right tabular-nums font-bold text-red-700">{row.stagnant}</td>
+                            <td className="px-4 py-3">
+                              <div className="flex items-center gap-2">
+                                <div className="h-1.5 w-24 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
+                                  <div className="h-full rounded-full bg-red-500" style={{ width: `${Math.min(row.stagnantRate, 100)}%` }} />
+                                </div>
+                                <span className="tabular-nums text-xs text-gray-600">{row.stagnantRate}%</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums text-green-700">{row.offered}</td>
+                            <td className="px-4 py-3 text-right tabular-nums text-gray-600">{row.rejected}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* FUNNEL & DWELL TIME CHART */}
               <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">

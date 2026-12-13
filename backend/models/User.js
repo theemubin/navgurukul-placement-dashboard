@@ -28,8 +28,20 @@ const normalizeStudentPlacementStatus = (value) => {
     .replace(/\s+/g, ' ')
     .trim();
 
+  // Order matters for the loose (prefix/suffix) pass below: more specific statuses come first,
+  // e.g. 'InActive' before 'Active' ("in active" ends with " active").
   const statusAliases = [
+    ['InActive', ['inactive', 'in active', 'not active', 'non active']],
     ['Active', ['active']],
+    ['Long Leave', ['long leave', 'longleave', 'on long leave', 'on leave']],
+    // Before 'Placed': "completed opted out for placement" ends with " placement".
+    ['Completed-Opted out for placement', [
+      'completed opted out for placement',
+      'completed opted out',
+      'completed opt out',
+      'opted out for placement',
+      'opted out'
+    ]],
     ['Placed Without Offer-Letter', [
       'placed without offer letter',
       'placed without offer-letter',
@@ -50,12 +62,18 @@ const normalizeStudentPlacementStatus = (value) => {
     ['Internship Unpaid', ['internship unpaid', 'internship un paid', 'unpaid intern', 'unpaid internship']],
     ['Paid Project', ['paid project', 'paid project intern']],
     ['Dropout', ['dropout', 'drop out', 'dropped']],
-    ['InActive', ['inactive', 'in active']],
-    ['Completed-Opted out for placement', ['completed opted out', 'completed opt out', 'opted out']]
   ];
 
-  const match = statusAliases.find(([, aliases]) => aliases.includes(compact)
-    || aliases.some(alias => compact.startsWith(`${alias} `) || compact.endsWith(` ${alias}`)));
+  // 1. Exact match against every status first.
+  let match = statusAliases.find(([, aliases]) => aliases.includes(compact));
+
+  // 2. Loose match ("placed - batch 3", "student inactive"), but never for negated text such as
+  //    "not placed": an unrecognised status is safer than recording the opposite one.
+  if (!match && !/^(not|no|non)\b/.test(compact)) {
+    match = statusAliases.find(([, aliases]) => aliases.some(
+      (alias) => compact.startsWith(`${alias} `) || compact.endsWith(` ${alias}`)
+    ));
+  }
 
   return match?.[0] || '';
 };
@@ -85,6 +103,7 @@ const getStudentPlacementStatusAliases = (status) => {
     'Internship Unpaid': ['Internship UnPaid', 'Internship Unpaid', 'Unpaid Intern', 'Unpaid Internship'],
     'Paid Project': ['Paid Project', 'Paid Project Intern'],
     'Dropout': ['Dropout', 'Drop-out', 'Dropped'],
+    'Long Leave': ['Long Leave', 'On Leave'],
     'DropOut': ['DropOut', 'Drop Out'],
     'InActive': ['InActive', 'Inactive', 'In active'],
     'Completed-Opted out for placement': [

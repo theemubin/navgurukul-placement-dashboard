@@ -9,6 +9,7 @@ const Notification = require('../models/Notification');
 const PlacementCycle = require('../models/PlacementCycle');
 const { StudentJobReadiness } = require('../models/JobReadiness');
 const PostPlacementTracking = require('../models/PostPlacementTracking');
+const Campus = require('../models/Campus');
 const discordService = require('../services/discordService');
 const { auth, authorize, sameCampus } = require('../middleware/auth');
 const { cacheMiddleware, invalidateCache } = require('../middleware/cache');
@@ -26,6 +27,65 @@ const getCampusPocCampusIds = (user) => {
   if (user.campus) campusIds.push(user.campus.toString());
   return [...new Set(campusIds)];
 };
+
+/**
+ * Campus scope for analytics. PoCs may narrow to one of their own campuses (default: all of them);
+ * coordinators and managers may pick any campus (default: all campuses, campusIds = null).
+ */
+const resolveAnalyticsCampusScope = (req) => {
+  const requested = typeof req.query.campus === 'string' && mongoose.Types.ObjectId.isValid(req.query.campus)
+    ? req.query.campus
+    : null;
+
+  if (req.user.role === 'campus_poc') {
+    const allowed = getCampusPocCampusIds(req.user);
+    if (requested) {
+      return allowed.includes(requested) ? { campusIds: [requested] } : { forbidden: true };
+    }
+    return { campusIds: allowed };
+  }
+  return { campusIds: requested ? [requested] : null };
+};
+
+// Extra spellings stored in the data for a filter value, on top of User.getStudentPlacementStatusAliases.
+const STUDENT_STATUS_FILTER_VARIANTS = {
+  Dropout: ['DropOut', 'Drop Out'],
+  InActive: ['In active', 'Inactive']
+};
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const getStudentStatusFilterValue = (status) => {
+  if (typeof status !== 'string' || !status.trim() || status === 'all') return null;
+  const value = status.trim();
+  return User.STUDENT_PLACEMENT_STATUSES.includes(value) ? value : null;
+};
+
+/**
+ * Mongo condition for "student's current status is X". The Ghar-synced status wins over the local
+ * profile status (same rule the profile uses); matching is case-insensitive across known variants.
+ */
+const buildStudentStatusCondition = (status) => {
+  const known = User.getStudentPlacementStatusAliases(status).filter((alias) => alias !== 'Active' || status === 'Active');
+  const aliases = [...new Set([status, ...known, ...(STUDENT_STATUS_FILTER_VARIANTS[status] || [])])];
+  const patterns = aliases.map((alias) => new RegExp(`^\\s*${escapeRegex(alias)}\\s*$`, 'i'));
+
+  return {
+    $or: [
+      { 'studentProfile.externalData.ghar.currentStatus.value': { $in: patterns } },
+      {
+        'studentProfile.externalData.ghar.currentStatus.value': { $in: [null, ''] },
+        'studentProfile.currentStatus': { $in: patterns }
+      }
+    ]
+  };
+};
+
+const getEffectiveStudentStatus = (student) => (
+  student?.studentProfile?.externalData?.ghar?.currentStatus?.value
+  || student?.studentProfile?.currentStatus
+  || 'Unknown'
+);
 
 /**
  * @swagger
@@ -1265,16 +1325,19 @@ router.post('/export/xls', auth, authorize('coordinator', 'manager'), async (req
  */
 router.get('/analytics/bottlenecks', auth, authorize('coordinator', 'campus_poc', 'manager'), cacheMiddleware({ type: 'analytics', keyPrefix: 'applications' }), async (req, res) => {
   try {
-    const { campus, minDays = 7, roleCategory, cycleId } = req.query;
+    const { minDays = 7, roleCategory, cycleId } = req.query;
 
-    let studentFilter = {};
-    if (req.user.role === 'campus_poc') {
-      studentFilter.campus = { $in: getCampusPocCampusIds(req.user) };
-    } else if (campus) {
-      studentFilter.campus = mongoose.Types.ObjectId.isValid(campus) ? new mongoose.Types.ObjectId(campus) : campus;
+    const campusScope = resolveAnalyticsCampusScope(req);
+    if (campusScope.forbidden) {
+      return res.status(403).json({ message: 'You can only view analytics for your own campuses.' });
     }
 
-    const studentIds = (await User.find({ role: 'student', ...studentFilter }).select('_id')).map(s => s._id);
+    const studentFilter = { role: 'student' };
+    if (campusScope.campusIds) studentFilter.campus = { $in: campusScope.campusIds };
+    const studentStatus = getStudentStatusFilterValue(req.query.studentStatus);
+    if (studentStatus) Object.assign(studentFilter, buildStudentStatusCondition(studentStatus));
+
+    const studentIds = (await User.find(studentFilter).select('_id')).map(s => s._id);
 
     let appMatch = {
       student: { $in: studentIds }
@@ -1431,13 +1494,50 @@ router.get('/analytics/bottlenecks', auth, authorize('coordinator', 'campus_poc'
       .sort((a, b) => b.stagnantCount - a.stagnantCount)
       .slice(0, 10);
 
+    // Campus-wise comparison, useful whenever more than one campus is in scope.
+    let campusBreakdown = [];
+    if (!campusScope.campusIds || campusScope.campusIds.length > 1) {
+      const campusStats = new Map();
+      allApps.forEach(app => {
+        const campusId = app.student?.campus?.toString();
+        if (!campusId) return;
+        if (!campusStats.has(campusId)) {
+          campusStats.set(campusId, { applications: 0, stagnant: 0, offered: 0, rejected: 0, students: new Set() });
+        }
+        const stats = campusStats.get(campusId);
+        const status = (app.status || 'applied').toLowerCase();
+        const lastUpdated = new Date(app.updatedAt || app.createdAt);
+        stats.applications += 1;
+        stats.students.add(app.student._id.toString());
+        if (!TERMINAL_APPLICATION_STATUSES.includes(status) && (now - lastUpdated) > thresholdMs) stats.stagnant += 1;
+        if (PLACEMENT_OUTCOME_STATUSES.includes(status)) stats.offered += 1;
+        if (status === 'rejected') stats.rejected += 1;
+      });
+
+      const campusDocs = await Campus.find({ _id: { $in: [...campusStats.keys()] } }).select('name').lean();
+      const campusNames = new Map(campusDocs.map(c => [c._id.toString(), c.name]));
+      campusBreakdown = [...campusStats.entries()]
+        .map(([campusId, stats]) => ({
+          campusId,
+          campus: campusNames.get(campusId) || 'Unknown campus',
+          students: stats.students.size,
+          applications: stats.applications,
+          stagnant: stats.stagnant,
+          stagnantRate: stats.applications ? parseFloat(((stats.stagnant / stats.applications) * 100).toFixed(1)) : 0,
+          offered: stats.offered,
+          rejected: stats.rejected
+        }))
+        .sort((a, b) => b.stagnant - a.stagnant);
+    }
+
     res.json({
       totalApplications,
       totalStagnant,
       totalOffered,
       totalRejected,
       stageBreakdown,
-      companyBottlenecks
+      companyBottlenecks,
+      campusBreakdown
     });
   } catch (error) {
     console.error('Bottlenecks analytics error:', error);
@@ -1491,7 +1591,7 @@ router.get('/analytics/bottlenecks', auth, authorize('coordinator', 'campus_poc'
  */
 router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campus_poc', 'manager'), cacheMiddleware({ type: 'analytics', keyPrefix: 'applications' }), async (req, res) => {
   try {
-    const { campus, minDays = 7, stage, status, search, school, page = 1, limit = 20 } = req.query;
+    const { minDays = 7, stage, status, search, school, page = 1, limit = 20 } = req.query;
     const thresholdDate = new Date(Date.now() - Number(minDays) * 24 * 60 * 60 * 1000);
     const terminalStatuses = TERMINAL_APPLICATION_STATUSES;
     const stageFilter = stage || status;
@@ -1517,7 +1617,7 @@ router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campu
         enrollmentNumber: student.studentProfile?.enrollmentNumber || '',
         department: student.studentProfile?.department || '',
         currentSchool: student.studentProfile?.currentSchool || '',
-        gharStatus: student.studentProfile?.currentStatus || 'Unknown'
+        gharStatus: getEffectiveStudentStatus(student)
       },
       stagnantCount: stagnant.stagnantCount || 0,
       maxDaysStuck: stagnant.maxDaysStuck || 0,
@@ -1526,7 +1626,13 @@ router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campu
       stagnantApplications: []
     });
 
-    const hasStudentScope = req.user.role === 'campus_poc' || campus || school || search;
+    const campusScope = resolveAnalyticsCampusScope(req);
+    if (campusScope.forbidden) {
+      return res.status(403).json({ message: 'You can only view analytics for your own campuses.' });
+    }
+    const studentStatus = getStudentStatusFilterValue(req.query.studentStatus);
+
+    const hasStudentScope = Boolean(campusScope.campusIds || school || search || studentStatus);
 
     const totalsByStudent = new Map();
     const stagnantByStudent = new Map();
@@ -1534,26 +1640,27 @@ router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campu
     let totalRows = 0;
 
     if (hasStudentScope) {
-      let studentFilter = { role: 'student' };
-      if (req.user.role === 'campus_poc') {
-        studentFilter.campus = { $in: getCampusPocCampusIds(req.user) };
-      } else if (campus) {
-        studentFilter.campus = mongoose.Types.ObjectId.isValid(campus) ? new mongoose.Types.ObjectId(campus) : campus;
-      }
+      const studentFilter = { role: 'student' };
+      const conditions = [];
+      if (campusScope.campusIds) studentFilter.campus = { $in: campusScope.campusIds };
+      if (studentStatus) conditions.push(buildStudentStatusCondition(studentStatus));
 
       if (school) {
         studentFilter['studentProfile.currentSchool'] = new RegExp(school, 'i');
       }
 
       if (search) {
-        const regex = new RegExp(search, 'i');
-        studentFilter.$or = [
-          { firstName: regex },
-          { lastName: regex },
-          { email: regex },
-          { 'studentProfile.enrollmentNumber': regex }
-        ];
+        const regex = new RegExp(escapeRegex(String(search)), 'i');
+        conditions.push({
+          $or: [
+            { firstName: regex },
+            { lastName: regex },
+            { email: regex },
+            { 'studentProfile.enrollmentNumber': regex }
+          ]
+        });
       }
+      if (conditions.length) studentFilter.$and = conditions;
 
       const students = await User.find(studentFilter)
         .select('_id firstName lastName email campus studentProfile createdAt')
