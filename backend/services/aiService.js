@@ -634,9 +634,10 @@ ${JSON.stringify(input)}`;
 
   async summarizeStudentStagnation(payload) {
     if (!this.genAI) {
-      throw new Error('AI service not configured');
+      const err = new Error('AI service not configured');
+      err.code = 'NO_API_KEY';
+      throw err;
     }
-    const model = this.genAI.getGenerativeModel({ model: 'models/gemini-2.5-flash' });
     const prompt = `You are a placement-coaching analyst. Analyze only the supplied student application data.
 Do not invent facts. Distinguish observed feedback from reasonable hypotheses.
 Return ONLY valid JSON:
@@ -650,10 +651,40 @@ Return ONLY valid JSON:
 }
 STUDENT:
 ${JSON.stringify(payload)}`;
-    const result = await model.generateContent(prompt);
-    const text = (await result.response).text()
-      .replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-    return JSON.parse(text);
+
+    // Try each configured key in turn when one is out of quota, rate limited or invalid.
+    const maxAttempts = Math.max(1, this.apiKeys.length);
+    let lastError;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const model = this.genAI.getGenerativeModel({ model: 'models/gemini-2.5-flash' });
+        const result = await model.generateContent(prompt);
+        const text = (await result.response).text()
+          .replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+        return JSON.parse(text);
+      } catch (error) {
+        const message = error?.message || '';
+        let code = 'AI_ERROR';
+        let retryWithNextKey = false;
+        if (error instanceof SyntaxError) {
+          code = 'INVALID_RESPONSE';
+        } else if (/quota|exhausted|429|rate limit/i.test(message)) {
+          code = 'QUOTA_EXCEEDED';
+          retryWithNextKey = true;
+        } else if (/api key not valid|invalid api key|api_key_invalid|permission|403|credential/i.test(message)) {
+          code = 'INVALID_API_KEY';
+          retryWithNextKey = true;
+        } else if (/temporar|unavailable|503/i.test(message)) {
+          code = 'SERVICE_UNAVAILABLE';
+          retryWithNextKey = true;
+        }
+        lastError = new Error(message || 'AI summary failed');
+        lastError.code = code;
+        if (retryWithNextKey && attempt < maxAttempts - 1 && this.rotateKey()) continue;
+        throw lastError;
+      }
+    }
+    throw lastError;
   }
 
   // Analyze for scam signals using Gemini with optional screenshot/email context

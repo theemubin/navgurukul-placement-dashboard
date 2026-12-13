@@ -87,6 +87,41 @@ const getEffectiveStudentStatus = (student) => (
   || 'Unknown'
 );
 
+const STAGNATION_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Data sent to the AI for a student's stagnation analysis (applications, stages, coordinator notes). */
+const buildStagnationAIPayload = (student, jobReadiness, applications) => {
+  const now = Date.now();
+  return {
+    studentStatus: getEffectiveStudentStatus(student),
+    jobReadiness: jobReadiness ? {
+      overallStatus: jobReadiness.overallStatus,
+      score: jobReadiness.readinessScore || null
+    } : null,
+    applications: applications.map(app => {
+      const lastUpdated = new Date(app.updatedAt || app.createdAt).getTime();
+      return {
+        company: app.job?.company?.name || 'Unknown company',
+        role: app.job?.title || 'Unknown role',
+        roleCategory: app.job?.roleCategory || '',
+        jobType: app.job?.jobType || '',
+        status: app.status,
+        currentRound: app.currentRound || 0,
+        daysInStage: Math.max(1, Math.round((now - lastUpdated) / (1000 * 60 * 60 * 24))),
+        feedback: app.feedback || '',
+        statusComment: app.statusComment || '',
+        stageHistory: (app.statusHistory || []).slice(-8).map(history => ({
+          status: history.status || '',
+          comment: history.comment || '',
+          at: history.changedAt || null
+        })),
+        stagnant: !TERMINAL_APPLICATION_STATUSES.includes((app.status || '').toLowerCase())
+          && (now - lastUpdated) > STAGNATION_THRESHOLD_MS
+      };
+    })
+  };
+};
+
 /**
  * @swagger
  * tags:
@@ -573,6 +608,7 @@ router.post('/', auth, authorize('student'), [
 
     await application.save();
     await cacheService.invalidateApplicationCache(req.userId);
+    await invalidateCache(['cache:analytics:*']);
     await syncJobAnnouncementsSafely(req.userId, { jobIds: [jobId] });
 
     // Notify coordinators
@@ -852,6 +888,7 @@ router.put('/:id/rounds', auth, authorize('coordinator', 'manager'), async (req,
 
     await application.save();
     await cacheService.invalidateApplicationCache(application.student);
+    await invalidateCache(['cache:analytics:*']);
 
     // Notify student
     await Notification.create({
@@ -926,6 +963,7 @@ router.put('/:id/recommend', auth, authorize('campus_poc'), async (req, res) => 
 
     await application.save();
     await cacheService.invalidateApplicationCache(application.student._id || application.student);
+    await invalidateCache(['cache:analytics:*']);
 
     // Notify coordinators
     const coordinators = await User.find({ role: 'coordinator', isActive: true });
@@ -988,6 +1026,7 @@ router.put('/:id/withdraw', auth, authorize('student'), async (req, res) => {
     application.status = 'withdrawn';
     await application.save();
     await cacheService.invalidateApplicationCache(req.userId);
+    await invalidateCache(['cache:analytics:*']);
 
     res.json({ message: 'Application withdrawn successfully' });
   } catch (error) {
@@ -1323,7 +1362,7 @@ router.post('/export/xls', auth, authorize('coordinator', 'manager'), async (req
  *           type: boolean
  *         description: Bypass Redis cache and recompute the analytics once
  */
-router.get('/analytics/bottlenecks', auth, authorize('coordinator', 'campus_poc', 'manager'), cacheMiddleware({ type: 'analytics', keyPrefix: 'applications' }), async (req, res) => {
+router.get('/analytics/bottlenecks', auth, authorize('coordinator', 'campus_poc', 'manager'), cacheMiddleware({ type: 'analytics', keyPrefix: 'analytics' }), async (req, res) => {
   try {
     const { minDays = 7, roleCategory, cycleId } = req.query;
 
@@ -1589,7 +1628,7 @@ router.get('/analytics/bottlenecks', auth, authorize('coordinator', 'campus_poc'
  *           type: boolean
  *         description: Bypass Redis cache and recompute the list once
  */
-router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campus_poc', 'manager'), cacheMiddleware({ type: 'analytics', keyPrefix: 'applications' }), async (req, res) => {
+router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campus_poc', 'manager'), cacheMiddleware({ type: 'analytics', keyPrefix: 'analytics' }), async (req, res) => {
   try {
     const { minDays = 7, stage, status, search, school, page = 1, limit = 20 } = req.query;
     const thresholdDate = new Date(Date.now() - Number(minDays) * 24 * 60 * 60 * 1000);
@@ -1804,6 +1843,74 @@ router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campu
 
 /**
  * @swagger
+ * /api/applications/analytics/student-360/{studentId}/ai-summary:
+ *   post:
+ *     summary: Generate an AI coaching analysis of a student's stagnation (on demand)
+ *     tags: [Applications]
+ *     description: >
+ *       Uses the caller's own AI keys first, then the organisation's. Returns 428 with
+ *       code AI_KEY_REQUIRED when no key is available, so the client can ask for one.
+ */
+router.post('/analytics/student-360/:studentId/ai-summary', auth, authorize('coordinator', 'campus_poc', 'manager'), async (req, res) => {
+  try {
+    const { studentId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(studentId)) {
+      return res.status(400).json({ message: 'Invalid student id' });
+    }
+
+    const student = await User.findById(studentId)
+      .select('firstName lastName campus studentProfile role')
+      .lean();
+    if (!student || student.role !== 'student') {
+      return res.status(404).json({ message: 'Student not found' });
+    }
+    if (req.user.role === 'campus_poc'
+      && !getCampusPocCampusIds(req.user).includes(student.campus?.toString())) {
+      return res.status(403).json({ message: 'Not authorized to view student from another campus' });
+    }
+
+    const { keys, aiEnabled } = await resolveAIKeysForUser(req.userId);
+    if (!aiEnabled) {
+      return res.status(403).json({ code: 'AI_DISABLED', message: 'AI features are turned off in settings.' });
+    }
+    if (keys.length === 0) {
+      return res.status(428).json({ code: 'AI_KEY_REQUIRED', message: 'Add a Google AI (Gemini) API key to generate the analysis.' });
+    }
+
+    const [jobReadiness, applications] = await Promise.all([
+      StudentJobReadiness.findOne({ student: studentId }).lean(),
+      Application.find({ student: studentId })
+        .select('status currentRound statusComment feedback statusHistory createdAt updatedAt job')
+        .populate('job', 'title company.name roleCategory jobType')
+        .sort({ createdAt: -1 })
+        .lean()
+    ]);
+    if (applications.length === 0) {
+      return res.status(422).json({ code: 'NO_APPLICATIONS', message: 'This student has no applications to analyse yet.' });
+    }
+
+    try {
+      const ai = new AIService(keys);
+      const aiSummary = await ai.summarizeStudentStagnation(buildStagnationAIPayload(student, jobReadiness, applications));
+      return res.json({ aiSummary, generatedAt: new Date() });
+    } catch (aiError) {
+      console.warn('Student 360 AI summary failed:', aiError.code, aiError.message);
+      if (aiError.code === 'INVALID_API_KEY') {
+        return res.status(428).json({ code: 'AI_KEY_INVALID', message: 'Your AI key was rejected. Add a valid Google AI (Gemini) API key.' });
+      }
+      if (aiError.code === 'QUOTA_EXCEEDED') {
+        return res.status(429).json({ code: 'AI_QUOTA_EXCEEDED', message: 'The AI key has run out of quota. Try again later or add another key.' });
+      }
+      return res.status(502).json({ code: aiError.code || 'AI_ERROR', message: 'The AI analysis could not be generated. Please try again.' });
+    }
+  } catch (error) {
+    console.error('Student 360 AI summary error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+/**
+ * @swagger
  * /api/applications/analytics/student-360/:studentId:
  *   get:
  *     summary: Get complete 360 degree placement report for a student
@@ -1827,7 +1934,7 @@ router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campu
  *           type: boolean
  *         description: Bypass Redis cache and recompute the report once
  */
-router.get('/analytics/student-360/:studentId', auth, authorize('coordinator', 'campus_poc', 'manager'), cacheMiddleware({ type: 'analytics', keyPrefix: 'applications' }), async (req, res) => {
+router.get('/analytics/student-360/:studentId', auth, authorize('coordinator', 'campus_poc', 'manager'), cacheMiddleware({ type: 'analytics', keyPrefix: 'analytics' }), async (req, res) => {
   try {
     const { studentId } = req.params;
     const detailLevel = (req.query.detailLevel || 'summary').toString().toLowerCase();
@@ -1850,7 +1957,8 @@ router.get('/analytics/student-360/:studentId', auth, authorize('coordinator', '
       return res.status(404).json({ message: 'Student not found' });
     }
 
-    if (req.user.role === 'campus_poc' && student.campus?._id?.toString() !== req.user.campus?.toString()) {
+    if (req.user.role === 'campus_poc'
+      && !getCampusPocCampusIds(req.user).includes(student.campus?._id?.toString())) {
       return res.status(403).json({ message: 'Not authorized to view student from another campus' });
     }
 
@@ -1861,9 +1969,12 @@ router.get('/analytics/student-360/:studentId', auth, authorize('coordinator', '
       .sort({ createdAt: -1 });
 
     const applications = summaryMode
-      ? await applicationQuery.select('status applicationType currentRound statusComment feedback statusHistory createdAt updatedAt job')
+      ? await applicationQuery
+        .select('status applicationType currentRound statusComment feedback statusHistory createdAt updatedAt job')
+        .populate('statusHistory.changedBy', 'firstName lastName')
       : await applicationQuery
-        .populate('feedbackBy', 'firstName LastName'.replace('LastName', 'lastName'))
+        .populate('feedbackBy', 'firstName lastName')
+        .populate('statusHistory.changedBy', 'firstName lastName')
         .populate('interventions.createdBy', 'firstName lastName role');
 
     const now = new Date();
@@ -1914,14 +2025,32 @@ router.get('/analytics/student-360/:studentId', auth, authorize('coordinator', '
         });
       }
 
+      // Newest coordinator note: last status change that carried a comment, else the stored statusComment.
+      const notedChange = [...(app.statusHistory || [])]
+        .filter((entry) => entry.comment && entry.comment.trim())
+        .sort((a, b) => new Date(b.changedAt || 0) - new Date(a.changedAt || 0))[0];
+      const latestNote = notedChange
+        ? {
+          comment: notedChange.comment.trim(),
+          status: notedChange.status || app.status,
+          changedAt: notedChange.changedAt || null,
+          by: notedChange.changedBy?.firstName
+            ? `${notedChange.changedBy.firstName} ${notedChange.changedBy.lastName || ''}`.trim()
+            : null
+        }
+        : (app.statusComment || app.feedback)
+          ? { comment: (app.statusComment || app.feedback).trim(), status: app.status, changedAt: app.updatedAt || null, by: null }
+          : null;
+
       return {
         _id: app._id,
         job: app.job,
         status: app.status,
+        latestNote,
         applicationType: app.applicationType,
         currentRound: app.currentRound,
         roundResults: summaryMode ? [] : (app.roundResults || []),
-        feedback: summaryMode ? null : app.feedback,
+        feedback: app.feedback || null,
         feedbackBy: summaryMode ? null : (app.feedbackBy ? `${app.feedbackBy.firstName} ${app.feedbackBy.lastName}` : null),
         statusComment: app.statusComment,
         statusHistory: summaryMode ? [] : (app.statusHistory || []),
@@ -1945,42 +2074,6 @@ router.get('/analytics/student-360/:studentId', auth, authorize('coordinator', '
         bottleneckStage: 'Normal Progression',
         message: 'Student pipeline metrics are progression-steady with no severe bottlenecks detected.'
       };
-
-    let aiSummary = null;
-    if (stagnantCount > 0) {
-      const aiPayload = {
-        studentStatus: student.studentProfile?.currentStatus || 'Unknown',
-        jobReadiness: jobReadiness ? {
-          overallStatus: jobReadiness.overallStatus,
-          score: jobReadiness.readinessScore || null
-        } : null,
-        applications: applications.map(app => ({
-          company: app.job?.company?.name || 'Unknown company',
-          role: app.job?.title || 'Unknown role',
-          roleCategory: app.job?.roleCategory || '',
-          jobType: app.job?.jobType || '',
-          status: app.status,
-          currentRound: app.currentRound || 0,
-          daysInStage: Math.max(1, Math.round((now - new Date(app.updatedAt || app.createdAt)) / (1000 * 60 * 60 * 24))),
-          feedback: app.feedback || '',
-          statusComment: app.statusComment || '',
-          stageHistory: (app.statusHistory || []).slice(-8).map(history => ({
-            status: history.status || '',
-            comment: history.comment || '',
-            at: history.timestamp || history.createdAt || null
-          })),
-          stagnant: !TERMINAL_APPLICATION_STATUSES.includes((app.status || '').toLowerCase())
-            && (now - new Date(app.updatedAt || app.createdAt)) > thresholdMs
-        }))
-      };
-      try {
-        const { keys } = await resolveAIKeysForUser(req.userId);
-        const ai = new AIService(keys);
-        aiSummary = await ai.summarizeStudentStagnation(aiPayload);
-      } catch (aiError) {
-        console.warn('Student 360 AI summary unavailable:', aiError.message);
-      }
-    }
 
     const summaryStats = {
       totalApplications: applications.length,
@@ -2013,7 +2106,6 @@ router.get('/analytics/student-360/:studentId', auth, authorize('coordinator', '
       },
       summaryStats,
       diagnosticAlert,
-      aiSummary,
       applications: formattedApplications
     });
   } catch (error) {
@@ -2057,6 +2149,7 @@ router.post('/:id/interventions', auth, authorize('coordinator', 'campus_poc', '
 
     application.interventions.push(newIntervention);
     await application.save();
+    await invalidateCache(['cache:analytics:*']);
 
     await application.populate('interventions.createdBy', 'firstName lastName role');
 

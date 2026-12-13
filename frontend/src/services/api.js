@@ -279,9 +279,9 @@ export const jobAPI = {
   getCompanies: () => api.get('/jobs/companies'),
   getLocations: () => api.get('/jobs/locations'),
   createJob: (data) => api.post('/jobs', data),
-  updateJob: (id, data) => api.put(`/jobs/${id}`, data),
+  updateJob: (id, data) => afterApplicationChange(api.put(`/jobs/${id}`, data)),
   deleteJob: (id) => api.delete(`/jobs/${id}`),
-  updateJobStatus: (id, status, notes) => api.patch(`/jobs/${id}/status`, { status, notes }),
+  updateJobStatus: (id, status, notes) => afterApplicationChange(api.patch(`/jobs/${id}/status`, { status, notes })),
   // Export job applications
   exportJobApplications: (id, data) => api.post(`/jobs/${id}/export`, data, { responseType: 'blob' }),
   // AI-powered JD parsing
@@ -313,18 +313,17 @@ export const jobAPI = {
   broadcastJob: (jobId) => api.post(`/jobs/${jobId}/broadcast`),
   getMessageRecipients: (jobId) => api.get(`/jobs/${jobId}/message-recipients`),
   sendMessage: (jobId, message) => api.post(`/jobs/${jobId}/send-message`, { message }),
-  bulkUpdate: (jobId, data) => api.post(`/jobs/${jobId}/bulk-update`, data),
+  bulkUpdate: (jobId, data) => afterApplicationChange(api.post(`/jobs/${jobId}/bulk-update`, data)),
   getCoordinatorJobStats: (params) => api.get('/jobs/stats/summary', { params })
 };
 
 // Application APIs
+// The cached getter takes an options object (it spreads its argument), so the id goes in { id }.
 const cachedGetApplication = createCachedGetter(
-  (id) => {
-    const resolvedId = id && typeof id === 'object' ? (id._id || id.id || id.value || '') : id;
-    return api.get(`/applications/${resolvedId}`);
-  },
+  ({ id }) => api.get(`/applications/${id}`),
   { ttl: 2 * 60 * 1000 }
 );
+const resolveApplicationId = (id) => (id && typeof id === 'object' ? (id._id || id.id || id.value || '') : id);
 
 const dedupedGetApplications = createCachedGetter(
   (params) => api.get('/applications', { params, headers: { 'Cache-Control': 'no-cache' } }),
@@ -346,21 +345,33 @@ const cachedGetStudent360Report = createCachedGetter(
   { ttl: 3 * 60 * 1000 }
 );
 
+// Anything that changes an application makes these cached reads stale.
+const clearApplicationCaches = () => {
+  cachedGetApplication.clear();
+  cachedGetPipelineBottlenecks.clear();
+  cachedGetStagnantStudents.clear();
+  cachedGetStudent360Report.clear();
+};
+const afterApplicationChange = (request) => request.then((response) => {
+  clearApplicationCaches();
+  return response;
+});
+
 export const applicationAPI = {
   // Add no-cache header to avoid conditional requests returning 304
   getApplications: (params) => dedupedGetApplications(params),
-  getApplication: (id) => cachedGetApplication(id),
+  getApplication: (id, { forceRefresh = false } = {}) => cachedGetApplication({ id: resolveApplicationId(id), forceRefresh }),
   apply: (jobId, coverLetter, customResponses, type = 'regular', resume = '') => api.post('/applications', { jobId, coverLetter, customResponses, type, resume }),
   updateStatus: (id, status, feedbackOrComment, comment) => {
     // Backwards compatible: if only feedbackOrComment is provided, send it as both feedback and comment
     const body = comment !== undefined
       ? { status, feedback: feedbackOrComment, comment }
       : { status, feedback: feedbackOrComment, comment: feedbackOrComment };
-    return api.put(`/applications/${id}/status`, body);
+    return afterApplicationChange(api.put(`/applications/${id}/status`, body));
   },
-  updateRound: (id, roundData) => api.put(`/applications/${id}/rounds`, roundData),
+  updateRound: (id, roundData) => afterApplicationChange(api.put(`/applications/${id}/rounds`, roundData)),
   addRecommendation: (id, reason) => api.put(`/applications/${id}/recommend`, { reason }),
-  withdraw: (id) => api.put(`/applications/${id}/withdraw`),
+  withdraw: (id) => afterApplicationChange(api.put(`/applications/${id}/withdraw`)),
   exportCSV: (params) => api.get('/applications/export/csv', { params, responseType: 'blob' }),
   // Enhanced export with field selection
   getExportFields: () => api.get('/applications/export/fields'),
@@ -369,7 +380,8 @@ export const applicationAPI = {
   getPipelineBottlenecks: (params) => cachedGetPipelineBottlenecks(params),
   getStagnantStudents: (params) => cachedGetStagnantStudents(params),
   getStudent360Report: (studentId, params) => cachedGetStudent360Report({ studentId, params }),
-  logIntervention: (id, data) => api.post(`/applications/${id}/interventions`, data)
+  generateStudentAISummary: (studentId) => api.post(`/applications/analytics/student-360/${studentId}/ai-summary`),
+  logIntervention: (id, data) => afterApplicationChange(api.post(`/applications/${id}/interventions`, data))
 };
 
 // Post-Placement APIs

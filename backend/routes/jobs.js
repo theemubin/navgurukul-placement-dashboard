@@ -969,7 +969,7 @@ router.post('/', auth, authorize('coordinator', 'manager'), [
       });
     }
 
-    await invalidateCache(['cache:jobs:*', 'cache:stats:*']);
+    await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
     res.status(201).json({ message: 'Job created successfully', job });
   } catch (error) {
     console.error('Create job error:', error);
@@ -1102,7 +1102,7 @@ router.put('/:id', auth, authorize('coordinator', 'manager'), async (req, res) =
       }
     }
 
-    await invalidateCache(['cache:jobs:*', 'cache:stats:*']);
+    await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
 
     const isNowVisible = job.status === 'active' ||
       settings.jobPipelineStages.find(s => s.id === job.status)?.visibleToStudents;
@@ -1154,7 +1154,7 @@ router.put('/:id', auth, authorize('coordinator', 'manager'), async (req, res) =
       });
     }
 
-    await invalidateCache(['cache:jobs:*', 'cache:stats:*']);
+    await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
     res.json({ message: 'Job updated successfully', job });
   } catch (error) {
     console.error('Update job error:', error);
@@ -1401,7 +1401,7 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
       }
     }
 
-    await invalidateCache(['cache:jobs:*', 'cache:stats:*']);
+    await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
     res.json({ message: 'Bulk update completed', updated });
   } catch (error) {
     console.error('Bulk update error:', error);
@@ -1439,7 +1439,7 @@ router.delete('/:id', auth, authorize('coordinator', 'manager'), async (req, res
     }
 
     await job.deleteOne();
-    await invalidateCache(['cache:jobs:*', 'cache:stats:*']);
+    await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
     res.json({ message: 'Job deleted successfully' });
   } catch (error) {
     console.error('Delete job error:', error);
@@ -1606,7 +1606,7 @@ router.patch('/:id/status', auth, authorize('coordinator', 'manager'), async (re
     await job.populate('eligibility.campuses', 'name');
     await job.populate('createdBy', 'firstName lastName');
 
-    await invalidateCache(['cache:jobs:*', 'cache:stats:*']);
+    await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
 
     res.json({
       message: 'Job status updated successfully',
@@ -2290,7 +2290,7 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
     });
 
     await notification.save();
-    await invalidateCache(['cache:jobs:*', 'cache:stats:*']);
+    await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
 
     res.json({
       message: `Interest request ${status}`,

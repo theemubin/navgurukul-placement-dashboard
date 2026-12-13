@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useSchools } from '../../context/SchoolsContext';
 import { applicationAPI, campusAPI, userAPI } from '../../services/api';
@@ -9,9 +9,10 @@ import {
 import {
   AlertTriangle, Filter, Search, UserCheck, Clock, CheckCircle, XCircle,
   ChevronDown, ChevronUp, AlertCircle, Sparkles, Briefcase,
-  Layers, User, ArrowRight, Phone, Mail, Award, ShieldAlert, MapPin
+  Layers, User, ArrowRight, Phone, Mail, Award, ShieldAlert, MapPin, MessageSquareText
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import AIKeyModal from './AIKeyModal';
 
 // Student statuses offered as filters (spelling variants are matched on the server).
 const STUDENT_STATUS_OPTIONS = [
@@ -64,6 +65,14 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
   const [expandedAppIds, setExpandedAppIds] = useState({});
   const [appDetailMap, setAppDetailMap] = useState({});
   const [loadingAppDetails, setLoadingAppDetails] = useState({});
+
+  // On-demand AI analysis for the selected student
+  const [aiSummary, setAiSummary] = useState(null);
+  const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
+  const [aiSummaryError, setAiSummaryError] = useState('');
+  const [aiKeyModal, setAiKeyModal] = useState({ open: false, reason: 'missing' });
+  const selectedStudentIdRef = useRef(selectedStudentId);
+  selectedStudentIdRef.current = selectedStudentId;
 
   const DESIRED_STAGE_ORDER = [
     'applied',
@@ -166,10 +175,33 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
 
   // Fetch Student 360 report when student selected
   useEffect(() => {
+    setAiSummary(null);
+    setAiSummaryError('');
     if (selectedStudentId) {
       fetchStudent360Report(selectedStudentId);
     }
   }, [selectedStudentId]);
+
+  const generateAISummary = async () => {
+    if (!selectedStudentId || aiSummaryLoading) return;
+    const studentId = selectedStudentId;
+    setAiSummaryLoading(true);
+    setAiSummaryError('');
+    try {
+      const res = await applicationAPI.generateStudentAISummary(studentId);
+      // Ignore a late answer for a student who is no longer selected.
+      if (selectedStudentIdRef.current === studentId) setAiSummary(res.data.aiSummary);
+    } catch (err) {
+      const code = err.response?.data?.code;
+      if (code === 'AI_KEY_REQUIRED' || code === 'AI_KEY_INVALID') {
+        setAiKeyModal({ open: true, reason: code === 'AI_KEY_INVALID' ? 'invalid' : 'missing' });
+      } else {
+        setAiSummaryError(err.response?.data?.message || 'The AI analysis could not be generated. Please try again.');
+      }
+    } finally {
+      setAiSummaryLoading(false);
+    }
+  };
 
   const fetchCampuses = async () => {
     try {
@@ -921,40 +953,94 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
                   </div>
                 )}
 
-                {student360Report.aiSummary && (
-                  <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/60 text-indigo-950">
-                    <div className="flex items-start gap-3">
-                      <Sparkles className="w-5 h-5 flex-shrink-0 mt-0.5 text-indigo-600" />
+                {/* AI COACHING ANALYSIS (generated on demand) */}
+                <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/60 text-indigo-950">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <Sparkles className="w-5 h-5 flex-shrink-0 mt-0.5 text-indigo-600" aria-hidden="true" />
                       <div className="min-w-0">
-                        <h4 className="font-bold text-sm">AI Placement Coaching Summary</h4>
-                        <p className="text-xs mt-1 leading-relaxed">{student360Report.aiSummary.summary}</p>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
-                          <div>
-                            <p className="text-[10px] font-bold uppercase text-indigo-600">Company types</p>
-                            <p className="text-xs mt-1">{(student360Report.aiSummary.companyTypes || []).join(', ') || 'Not enough data'}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] font-bold uppercase text-indigo-600">Likely stuck at</p>
-                            <p className="text-xs mt-1">{student360Report.aiSummary.stuckAt || 'Not enough data'}</p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] font-bold uppercase text-indigo-600">Probable reasons</p>
-                            <ul className="list-disc pl-4 text-xs mt-1 space-y-0.5">
-                              {(student360Report.aiSummary.probableReasons || []).map((item, index) => <li key={index}>{item}</li>)}
-                            </ul>
-                          </div>
-                          <div>
-                            <p className="text-[10px] font-bold uppercase text-indigo-600">Work on next</p>
-                            <ul className="list-disc pl-4 text-xs mt-1 space-y-0.5">
-                              {(student360Report.aiSummary.needsToWorkOn || []).map((item, index) => <li key={index}>{item}</li>)}
-                            </ul>
-                          </div>
-                        </div>
-                        <p className="text-[10px] mt-3 text-indigo-600/80">AI summary is grounded in the student’s applications, stages, and recorded feedback.</p>
+                        <h4 className="font-bold text-sm">AI Placement Coaching Analysis</h4>
+                        {!aiSummary && !aiSummaryLoading && (
+                          <p className="text-xs mt-1 text-indigo-800/80">
+                            Analyses this student's applications, stages and coordinator notes to suggest why they are stuck and what to work on.
+                          </p>
+                        )}
                       </div>
                     </div>
+                    {(student360Report.applications?.length || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={generateAISummary}
+                        disabled={aiSummaryLoading}
+                        className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition disabled:opacity-60 ${
+                          aiSummary
+                            ? 'border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+                            : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                        {aiSummaryLoading ? 'Analysing…' : aiSummary ? 'Regenerate' : 'Generate AI analysis'}
+                      </button>
+                    )}
                   </div>
-                )}
+
+                  {aiSummaryLoading && (
+                    <div className="mt-3 space-y-2" aria-live="polite" aria-busy="true">
+                      <div className="h-3 w-3/4 animate-pulse rounded bg-indigo-100" />
+                      <div className="h-3 w-1/2 animate-pulse rounded bg-indigo-100" />
+                      <p className="text-[11px] text-indigo-700">This usually takes a few seconds.</p>
+                    </div>
+                  )}
+
+                  {aiSummaryError && !aiSummaryLoading && (
+                    <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                      {aiSummaryError}
+                    </p>
+                  )}
+
+                  {(student360Report.applications?.length || 0) === 0 && (
+                    <p className="mt-2 text-xs text-indigo-800/80">No applications yet, so there is nothing to analyse.</p>
+                  )}
+
+                  {aiSummary && !aiSummaryLoading && (
+                    <div className="mt-3">
+                      <p className="text-xs leading-relaxed">{aiSummary.summary}</p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-indigo-600">Company types</p>
+                          <p className="text-xs mt-1">{(aiSummary.companyTypes || []).join(', ') || 'Not enough data'}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-indigo-600">Likely stuck at</p>
+                          <p className="text-xs mt-1">{aiSummary.stuckAt || 'Not enough data'}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-indigo-600">Probable reasons</p>
+                          <ul className="list-disc pl-4 text-xs mt-1 space-y-0.5">
+                            {(aiSummary.probableReasons || []).map((item, index) => <li key={index}>{item}</li>)}
+                          </ul>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-indigo-600">Work on next</p>
+                          <ul className="list-disc pl-4 text-xs mt-1 space-y-0.5">
+                            {(aiSummary.needsToWorkOn || []).map((item, index) => <li key={index}>{item}</li>)}
+                          </ul>
+                        </div>
+                      </div>
+                      {aiSummary.evidence?.length > 0 && (
+                        <div className="mt-3">
+                          <p className="text-[10px] font-bold uppercase text-indigo-600">Based on</p>
+                          <ul className="list-disc pl-4 text-xs mt-1 space-y-0.5 text-indigo-900/80">
+                            {aiSummary.evidence.map((item, index) => <li key={index}>{item}</li>)}
+                          </ul>
+                        </div>
+                      )}
+                      <p className="text-[10px] mt-3 text-indigo-600/80">
+                        AI-generated from the student's applications, stages and recorded feedback. Reasons are probable, not confirmed.
+                      </p>
+                    </div>
+                  )}
+                </div>
 
                 {/* 3. STUDENT SUMMARY COUNTS AT A GLANCE */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -1026,6 +1112,22 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
                                   <p className="text-xs text-gray-500">
                                     {app.job?.company?.name} • Applied: {new Date(app.createdAt).toLocaleDateString()}
                                   </p>
+                                  {app.latestNote?.comment && (
+                                    <p
+                                      className={`mt-1.5 flex items-start gap-1.5 text-xs ${
+                                        app.status === 'rejected' ? 'text-red-700' : 'text-gray-700'
+                                      }`}
+                                    >
+                                      <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                      <span className="line-clamp-2">
+                                        <span className="font-semibold">
+                                          {app.status === 'rejected' ? 'Rejection note' : 'Coordinator note'}
+                                          {app.latestNote.by ? ` (${app.latestNote.by})` : ''}:
+                                        </span>{' '}
+                                        {app.latestNote.comment}
+                                      </span>
+                                    </p>
+                                  )}
                                 </div>
                               </div>
 
@@ -1072,8 +1174,25 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
                                             {entry.comment && (
                                               <p className="text-gray-500 mt-1 italic">{entry.comment}</p>
                                             )}
+                                            {entry.changedBy?.firstName && (
+                                              <p className="mt-1 text-[11px] text-gray-400">
+                                                by {entry.changedBy.firstName} {entry.changedBy.lastName || ''}
+                                              </p>
+                                            )}
                                           </div>
                                         ))}
+                                    </div>
+                                  ) : mergedApp.latestNote?.comment ? (
+                                    <div className="bg-white p-3 rounded-lg border border-gray-200">
+                                      <div className="flex items-center justify-between gap-3">
+                                        <p className="font-bold text-gray-900 capitalize">
+                                          {(mergedApp.latestNote.status || mergedApp.status || '').replace(/_/g, ' ')}
+                                        </p>
+                                        <span className="text-[11px] font-bold text-gray-500">
+                                          {formatDateString(mergedApp.latestNote.changedAt) || 'Date unavailable'}
+                                        </span>
+                                      </div>
+                                      <p className="text-gray-500 mt-1 italic">{mergedApp.latestNote.comment}</p>
                                     </div>
                                   ) : (
                                     <p className="text-gray-500 italic">No status history available yet.</p>
@@ -1240,6 +1359,16 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
           </div>
         </div>
       )}
+
+      <AIKeyModal
+        isOpen={aiKeyModal.open}
+        reason={aiKeyModal.reason}
+        onClose={() => setAiKeyModal((current) => ({ ...current, open: false }))}
+        onSaved={() => {
+          setAiKeyModal((current) => ({ ...current, open: false }));
+          generateAISummary();
+        }}
+      />
     </div>
   );
 };
