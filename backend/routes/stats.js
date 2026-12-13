@@ -1457,6 +1457,40 @@ router.get('/campus-poc/eligible-jobs', auth, authorize('campus_poc'), cacheMidd
   }
 });
 
+/**
+ * Feedback recorded when an application was rejected, from wherever it was saved:
+ * the coordinator's note on the status change, the failed round's feedback,
+ * and the application's feedback field. Returns null unless rejected.
+ */
+function getRejectionFeedback(app) {
+  if (String(app.status || '').toLowerCase() !== 'rejected') return null;
+
+  const rejectedEntries = (app.statusHistory || []).filter(h => String(h.status || '').toLowerCase() === 'rejected');
+  const lastRejection = rejectedEntries[rejectedEntries.length - 1];
+  const failedRounds = (app.roundResults || []).filter(r => r.status === 'failed');
+  const failedRound = failedRounds[failedRounds.length - 1];
+
+  const notes = [];
+  const add = (text) => {
+    const clean = String(text || '').trim();
+    // "Round 2 failed" is added automatically; the round name already says it.
+    if (!clean || /^round\s+\d+\s+failed$/i.test(clean)) return;
+    if (!notes.some(n => n.toLowerCase() === clean.toLowerCase())) notes.push(clean);
+  };
+
+  add(lastRejection?.comment);
+  add(failedRound?.feedback);
+  add(app.feedback);
+  // Older records may only have the status comment.
+  if (!notes.length && !lastRejection) add(app.statusComment);
+
+  return {
+    round: failedRound ? (failedRound.roundName || `Round ${failedRound.round}`) : null,
+    rejectedAt: lastRejection?.changedAt || failedRound?.evaluatedAt || app.updatedAt || null,
+    notes
+  };
+}
+
 // Company-wise application tracking for POC
 /**
  * @swagger
@@ -1496,7 +1530,7 @@ router.get('/campus-poc/company-tracking', auth, authorize('campus_poc'), cacheM
     const applications = await Application.find({
       student: { $in: studentIds }
     })
-      .select('student job status currentRound roundResults createdAt updatedAt')
+      .select('student job status currentRound roundResults feedback statusComment statusHistory createdAt updatedAt')
       .populate('student', 'firstName lastName email studentProfile.currentSchool')
       .populate('job', 'title company.name company.logo jobType status interviewRounds eligibility applicationDeadline')
       .lean();
@@ -1561,6 +1595,7 @@ router.get('/campus-poc/company-tracking', auth, authorize('campus_poc'), cacheM
         currentRound: app.currentRound,
         totalRounds: app.job?.interviewRounds?.length || 0,
         roundResults: app.roundResults,
+        rejection: getRejectionFeedback(app),
         appliedAt: app.createdAt,
         lastUpdated: app.updatedAt
       });
@@ -1743,6 +1778,42 @@ router.get('/campus-poc/school-tracking', auth, authorize('campus_poc', 'coordin
 });
 
 // Student application summary for POC (quick overview)
+// Student-status groups for the PoC Student Summary, in display order.
+const STUDENT_GROUP_ORDER = ['active', 'interns', 'placed', 'inactive', 'dropout', 'other'];
+const PLACEMENT_PROGRESS_VALUES = ['placed', 'in_progress', 'not_applied', 'rejected'];
+
+function getEffectiveStudentStatus(student) {
+  const ghar = student.studentProfile?.externalData?.ghar?.currentStatus?.value;
+  return User.normalizeStudentPlacementStatus(ghar)
+    || User.normalizeStudentPlacementStatus(student.studentProfile?.currentStatus)
+    || '';
+}
+
+function getStudentStatusGroup(status) {
+  switch (status) {
+    case 'Active':
+      return 'active';
+    case 'Intern (In Campus)':
+    case 'Intern (Out Campus)':
+    case 'Internship Paid':
+    case 'Internship Unpaid':
+    case 'Paid Project':
+      return 'interns';
+    case 'Placed':
+    case 'Placed Without Offer-Letter':
+      return 'placed';
+    case 'InActive':
+    case 'Long Leave':
+    case 'Completed-Opted out for placement':
+      return 'inactive';
+    case 'Dropout':
+    case 'DropOut':
+      return 'dropout';
+    default:
+      return 'other';
+  }
+}
+
 /**
  * @swagger
  * /api/stats/campus-poc/student-summary:
@@ -1758,7 +1829,7 @@ router.get('/campus-poc/school-tracking', auth, authorize('campus_poc', 'coordin
 router.get('/campus-poc/student-summary', auth, authorize('campus_poc'), cacheMiddleware({ type: 'student', keyPrefix: 'stats' }), async (req, res) => {
   try {
     const campusIds = getPOCManagedCampusIds(req.user);
-    const { cycleId, status, school, search } = req.query;
+    const { cycleId, status, school, search, group } = req.query;
 
     let studentQuery = {
       role: 'student',
@@ -1817,12 +1888,13 @@ router.get('/campus-poc/student-summary', auth, authorize('campus_poc'), cacheMi
       const selectedApp = studentApps.find(a => a.status === 'selected');
       const inProgressApps = studentApps.filter(a => ['applied', 'shortlisted', 'in_progress'].includes(a.status));
 
-      // Resolve status: prioritize explicitly marked "Placed" in profile (e.g. from Ghar)
-      // or if they have a selected application in this system
-      const resolvedStatus = student.resolvedProfile?.currentStatus || student.studentProfile?.currentStatus;
+      // Student's own status: Ghar-synced value wins over the local profile
+      // (the resolvedProfile virtual is not available on lean() documents).
+      const studentStatus = getEffectiveStudentStatus(student);
+      const studentGroup = getStudentStatusGroup(studentStatus);
 
       let placementStatus = 'not_applied';
-      if (selectedApp || resolvedStatus === 'Placed' || resolvedStatus === 'placed') placementStatus = 'placed';
+      if (selectedApp || studentGroup === 'placed') placementStatus = 'placed';
       else if (inProgressApps.length > 0) placementStatus = 'in_progress';
       else if (studentApps.length > 0) placementStatus = 'rejected';
 
@@ -1834,6 +1906,8 @@ router.get('/campus-poc/student-summary', auth, authorize('campus_poc'), cacheMi
         profileStatus: student.studentProfile?.profileStatus || 'draft',
         cycle: student.placementCycle?.name || 'Not Assigned',
         placementStatus,
+        studentStatus: studentStatus || 'Unknown',
+        studentGroup,
         placedAt: selectedApp?.job?.company?.name || null,
         totalApplications: studentApps.length,
         activeApplications: inProgressApps.length,
@@ -1853,17 +1927,27 @@ router.get('/campus-poc/student-summary', auth, authorize('campus_poc'), cacheMi
       };
     });
 
-    // Filter by status if provided
+    // Counts per student-status group (after search/school, before group filter)
+    const groupCounts = Object.fromEntries(STUDENT_GROUP_ORDER.map(g => [g, 0]));
+    studentSummaries.forEach(s => { groupCounts[s.studentGroup] = (groupCounts[s.studentGroup] || 0) + 1; });
+
     let filteredSummaries = studentSummaries;
-    if (status) {
-      filteredSummaries = studentSummaries.filter(s => s.placementStatus === status);
+    // Placement-progress filter. Other values (e.g. "ready" from the header
+    // dropdown) do not apply to this list and are ignored instead of emptying it.
+    if (status && PLACEMENT_PROGRESS_VALUES.includes(status)) {
+      filteredSummaries = filteredSummaries.filter(s => s.placementStatus === status);
+    }
+    if (group && group !== 'all' && STUDENT_GROUP_ORDER.includes(group)) {
+      filteredSummaries = filteredSummaries.filter(s => s.studentGroup === group);
     }
 
-    // Sort: placed first, then by active applications
+    // Sort by group (Active, Interns, Placed, Inactive, Dropout, Other), then
+    // most active applications first, then name.
     filteredSummaries.sort((a, b) => {
-      if (a.placementStatus === 'placed' && b.placementStatus !== 'placed') return -1;
-      if (a.placementStatus !== 'placed' && b.placementStatus === 'placed') return 1;
-      return b.activeApplications - a.activeApplications;
+      const g = STUDENT_GROUP_ORDER.indexOf(a.studentGroup) - STUDENT_GROUP_ORDER.indexOf(b.studentGroup);
+      if (g !== 0) return g;
+      if (b.activeApplications !== a.activeApplications) return b.activeApplications - a.activeApplications;
+      return a.name.localeCompare(b.name);
     });
 
     const totalStudentsCount = filteredSummaries.length;
@@ -1891,6 +1975,7 @@ router.get('/campus-poc/student-summary', auth, authorize('campus_poc'), cacheMi
         notApplied: studentSummaries.filter(s => s.placementStatus === 'not_applied').length,
         rejected: studentSummaries.filter(s => s.placementStatus === 'rejected').length
       },
+      groupCounts,
       students: paginatedStudents,
       pagination: page ? {
         totalStudents: totalStudentsCount,

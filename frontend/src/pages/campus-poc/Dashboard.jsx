@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, Fragment } from 'react';
 import { formatDistanceToNow, isPast, format } from 'date-fns';
 import { Link } from 'react-router-dom';
 import { statsAPI, placementCycleAPI, userAPI, campusAPI, gharAPI } from '../../services/api';
@@ -20,6 +20,49 @@ const JOB_TYPE_OPTIONS = [
   { id: 'paid_project', label: 'Paid Projects' },
   { id: 'part_time', label: 'Part Time' },
   { id: 'contract', label: 'Contract' }
+];
+
+// Feedback recorded when the student was rejected (coordinator note, failed
+// round feedback). Long notes are clamped with a "more" toggle.
+const RejectionFeedbackCell = ({ rejection }) => {
+  const [expanded, setExpanded] = useState(false);
+  if (!rejection) return <span className="text-gray-300">—</span>;
+  const notes = rejection.notes || [];
+  const text = notes.join(' · ');
+  const isLong = text.length > 120;
+  return (
+    <div className="text-xs text-gray-700 max-w-md">
+      {rejection.round && (
+        <span className="inline-block mb-0.5 px-1.5 py-0.5 rounded bg-red-50 text-red-700 text-[10px] font-semibold">
+          Not cleared: {rejection.round}
+        </span>
+      )}
+      {notes.length > 0 ? (
+        <p className={`whitespace-pre-line leading-relaxed ${expanded ? '' : 'line-clamp-2'}`}>{text}</p>
+      ) : (
+        <p className="italic text-gray-400">No feedback recorded</p>
+      )}
+      {isLong && (
+        <button
+          type="button"
+          onClick={() => setExpanded(v => !v)}
+          className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 mt-0.5"
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
+  );
+};
+
+// Student Summary groups by the student's own status, in display order.
+const STUDENT_GROUPS = [
+  { id: 'active', label: 'Active', chip: 'bg-blue-50 text-blue-700 border-blue-200', header: 'text-blue-800 bg-blue-50 border-blue-200' },
+  { id: 'interns', label: 'Interns', chip: 'bg-violet-50 text-violet-700 border-violet-200', header: 'text-violet-800 bg-violet-50 border-violet-200' },
+  { id: 'placed', label: 'Placed', chip: 'bg-green-50 text-green-700 border-green-200', header: 'text-green-800 bg-green-50 border-green-200' },
+  { id: 'inactive', label: 'Inactive', chip: 'bg-amber-50 text-amber-700 border-amber-200', header: 'text-amber-800 bg-amber-50 border-amber-200' },
+  { id: 'dropout', label: 'Dropout', chip: 'bg-red-50 text-red-700 border-red-200', header: 'text-red-800 bg-red-50 border-red-200' },
+  { id: 'other', label: 'Other / Unknown status', chip: 'bg-gray-50 text-gray-600 border-gray-200', header: 'text-gray-700 bg-gray-50 border-gray-200' }
 ];
 
 const POCDashboard = () => {
@@ -179,6 +222,7 @@ const POCDashboard = () => {
   // Pagination states
   const [jobsPage, setJobsPage] = useState(1);
   const [summaryPage, setSummaryPage] = useState(1);
+  const [summaryGroup, setSummaryGroup] = useState('all');
   const [schoolPage, setSchoolPage] = useState(1);
   const [eligibleStudentsPage, setEligibleStudentsPage] = useState(1);
   const itemsPerPage = 15;
@@ -215,7 +259,7 @@ const POCDashboard = () => {
 
   useEffect(() => {
     fetchTrackingData(summaryPage);
-  }, [selectedStatus, selectedCycle, summaryPage, summarySearch]);
+  }, [selectedStatus, selectedCycle, summaryPage, summarySearch, summaryGroup]);
 
   const fetchCampusData = async () => {
     try {
@@ -358,6 +402,7 @@ const POCDashboard = () => {
           cycleId: selectedCycle, 
           status: selectedStatus === 'all' ? undefined : selectedStatus,
           search: summarySearch.trim() || undefined,
+          group: summaryGroup === 'all' ? undefined : summaryGroup,
           page: pageNum,
           limit: itemsPerPage
         }, { forceRefresh })
@@ -1552,6 +1597,9 @@ const POCDashboard = () => {
                                               <th className="px-4 py-2 font-semibold">Student Name</th>
                                               <th className="px-4 py-2 font-semibold">School</th>
                                               <th className="px-4 py-2 font-semibold text-center">Current Status</th>
+                                              {job.applications.some(a => a.status === 'rejected') && (
+                                                <th className="px-4 py-2 font-semibold">Rejection Feedback</th>
+                                              )}
                                             </tr>
                                           </thead>
                                           <tbody className="divide-y bg-white">
@@ -1567,6 +1615,13 @@ const POCDashboard = () => {
                                                     {app.status}
                                                   </span>
                                                 </td>
+                                                {job.applications.some(a => a.status === 'rejected') && (
+                                                  <td className="px-4 py-2.5 align-top">
+                                                    {app.status === 'rejected'
+                                                      ? <RejectionFeedbackCell rejection={app.rejection} />
+                                                      : <span className="text-gray-300">—</span>}
+                                                  </td>
+                                                )}
                                               </tr>
                                             ))}
                                           </tbody>
@@ -1758,6 +1813,31 @@ const POCDashboard = () => {
             </div>
           </div>
 
+          {/* Student-status groups: counts up front, click to filter */}
+          {studentSummary?.groupCounts && (
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by student status">
+              <button
+                type="button"
+                onClick={() => { setSummaryGroup('all'); setSummaryPage(1); }}
+                aria-pressed={summaryGroup === 'all'}
+                className={`px-3 py-1.5 rounded-full border text-xs font-bold transition-colors ${summaryGroup === 'all' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:border-gray-400'}`}
+              >
+                All <span className="ml-1 opacity-80">{Object.values(studentSummary.groupCounts).reduce((a, b) => a + b, 0)}</span>
+              </button>
+              {STUDENT_GROUPS.filter(g => g.id !== 'other' || studentSummary.groupCounts.other > 0).map(g => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => { setSummaryGroup(g.id); setSummaryPage(1); }}
+                  aria-pressed={summaryGroup === g.id}
+                  className={`px-3 py-1.5 rounded-full border text-xs font-bold transition-colors ${summaryGroup === g.id ? 'ring-2 ring-offset-1 ring-gray-400 ' : 'hover:brightness-95 '}${g.chip}`}
+                >
+                  {g.label} <span className="ml-1 opacity-80">{studentSummary.groupCounts[g.id] || 0}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {trackingLoading ? (
             <div className="animate-pulse space-y-3">
               {[...Array(5)].map((_, i) => (
@@ -1784,9 +1864,25 @@ const POCDashboard = () => {
           ) : (
             <>
               <div className="space-y-3">
-                {studentSummary.students.map((student) => {
+                {studentSummary.students.map((student, index) => {
                       const isExpanded = expandedStudent === student.studentId;
+                      const groupId = student.studentGroup || 'other';
+                      const prevGroup = index > 0 ? (studentSummary.students[index - 1].studentGroup || 'other') : null;
+                      const groupMeta = STUDENT_GROUPS.find(g => g.id === groupId) || STUDENT_GROUPS[STUDENT_GROUPS.length - 1];
+                      const continued = index === 0 && summaryPage > 1;
                       return (
+                        <Fragment key={student.studentId}>
+                        {groupId !== prevGroup && (
+                          <div className={`flex items-center justify-between px-4 py-2 rounded-xl border ${groupMeta.header} ${index > 0 ? 'mt-5' : ''}`}>
+                            <h4 className="text-sm font-bold">
+                              {groupMeta.label}
+                              {continued && <span className="ml-1 font-medium opacity-70">(continued)</span>}
+                            </h4>
+                            <span className="text-xs font-bold">
+                              {studentSummary.groupCounts?.[groupId] ?? '–'} student{studentSummary.groupCounts?.[groupId] === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                        )}
                         <div 
                           key={student.studentId} 
                           className={`bg-white rounded-xl shadow-sm border transition-all duration-200 ${isExpanded ? 'ring-2 ring-primary-500 border-transparent' : 'hover:border-gray-300 border-gray-100'}`}
@@ -1814,6 +1910,9 @@ const POCDashboard = () => {
                                 <div>
                                   <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Placement Status</p>
                                   <div className="mt-0.5">{getStatusBadge(student.placementStatus)}</div>
+                                  {student.studentStatus && student.studentStatus !== 'Active' && (
+                                    <p className="text-[10px] text-gray-500 mt-0.5">{student.studentStatus}</p>
+                                  )}
                                 </div>
                                 <div className="hidden md:block">
                                   <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Navgurukul School</p>
@@ -1934,6 +2033,7 @@ const POCDashboard = () => {
                             </div>
                           )}
                         </div>
+                        </Fragment>
                       );
                     })}
                   </div>
