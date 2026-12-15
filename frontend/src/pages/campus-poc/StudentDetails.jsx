@@ -11,6 +11,7 @@ import {
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const POCStudentDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -531,7 +532,7 @@ const POCStudentDetails = () => {
               <GharRow label="School" value={profile.currentSchool} verified={profile.isSchoolVerified} />
               <GharRow label="Campus" value={profile.campus} verified={profile.isCampusVerified} />
               <GharRow label="Module" value={profile.currentModule} verified={profile.isModuleVerified} />
-              <GharRow label="Joined" value={profile.joiningDate ? new Date(profile.joiningDate).toLocaleDateString('en-IN') : null} verified={profile.isJoiningDateVerified} />
+              <GharRow label="Joined" value={profile.joiningDate ? formatDisplayDate(profile.joiningDate) : null} verified={profile.isJoiningDateVerified} />
               <GharRow
                 label="Time Spent"
                 value={profile.joiningDate
@@ -553,7 +554,7 @@ const POCStudentDetails = () => {
             <div className="space-y-0.5">
               <GharRow
                 label="Date of Placement"
-                value={profile.dateOfPlacement ? new Date(profile.dateOfPlacement).toLocaleDateString('en-IN') : null}
+                value={profile.dateOfPlacement ? formatDisplayDate(profile.dateOfPlacement) : null}
                 highlight={!!profile.dateOfPlacement}
               />
               <GharRow
@@ -562,7 +563,7 @@ const POCStudentDetails = () => {
               />
               <GharRow
                 label="Assigned On"
-                value={student.placementCycleAssignedAt ? new Date(student.placementCycleAssignedAt).toLocaleDateString('en-IN') : null}
+                value={student.placementCycleAssignedAt ? formatDisplayDate(student.placementCycleAssignedAt) : null}
               />
               <GharRow label="Total Applications" value={applications.length > 0 ? `${applications.length} application(s)` : 'None yet'} />
               <GharRow
@@ -582,7 +583,7 @@ const POCStudentDetails = () => {
             </div>
             <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-[0.15em] mb-2 pb-1 border-b">Personal Details</h4>
             <div className="space-y-0.5">
-              <GharRow label="Date of Birth" value={profile.dob ? new Date(profile.dob).toLocaleDateString('en-IN') : null} />
+              <GharRow label="Date of Birth" value={profile.dob ? formatDisplayDate(profile.dob) : null} />
               <GharRow label="Gender" value={profile.gender} verified={profile.isGenderVerified} />
               <GharRow label="Marital Status" value={profile.maritalStatus} />
               <GharRow label="Caste" value={profile.caste} />

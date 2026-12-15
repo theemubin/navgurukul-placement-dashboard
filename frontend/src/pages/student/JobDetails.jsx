@@ -11,6 +11,7 @@ import {
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
 // Match Percentage Circle Component
 const MatchCircle = ({ percentage }) => {
   const radius = 40;
@@ -517,7 +518,7 @@ const JobDetails = () => {
           <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
             <div className="flex items-center gap-2 text-blue-700">
               <Clock className="w-4 h-4" />
-              <span className="font-medium">Expected Update: {format(new Date(job.expectedUpdateDate), 'MMMM dd, yyyy')}</span>
+              <span className="font-medium">Expected Update: {formatDisplayDate(job.expectedUpdateDate)}</span>
             </div>
             {job.expectedUpdateNote && (
               <p className="text-sm text-blue-600 mt-1">{job.expectedUpdateNote}</p>
@@ -530,7 +531,7 @@ const JobDetails = () => {
           <div className="flex flex-col items-start gap-1">
             <div className="flex items-center gap-2 text-gray-500">
               <Calendar className="w-4 h-4" />
-              <span className="text-sm font-medium">Deadline: {format(new Date(job.applicationDeadline), 'MMM dd, yyyy')}</span>
+              <span className="text-sm font-medium">Deadline: {formatDisplayDate(job.applicationDeadline)}</span>
             </div>
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-primary-600" />
@@ -885,7 +886,7 @@ const JobDetails = () => {
                       <div>
                         <p className="font-medium text-gray-900">{q.question}</p>
                         <div className="flex gap-2 text-xs text-gray-400 mt-1">
-                          <span>{format(new Date(q.createdAt), 'MMM d, yyyy')}</span>
+                          <span>{formatDisplayDate(q.createdAt)}</span>
                           {q.jobTitle && q.jobTitle !== job.title && (
                             <span>• via {q.jobTitle}</span>
                           )}
@@ -917,7 +918,7 @@ const JobDetails = () => {
                         <p className="text-gray-700 text-sm">{q.answer}</p>
                         {q.answeredAt && (
                           <p className="text-xs text-gray-400 mt-1">
-                            Answered {format(new Date(q.answeredAt), 'MMM d, yyyy')}
+                            Answered {formatDisplayDate(q.answeredAt)}
                           </p>
                         )}
 
@@ -990,14 +991,14 @@ const JobDetails = () => {
                     let displayIcon = <div className="w-2 h-2 bg-primary-400 rounded-full" />;
                     let meta = null;
                     let body = null;
-                    let dateFormat = 'MMM dd, yyyy';
+                    let formatEventDate = formatDisplayDate;
 
                     if (event.event === 'announcement') {
                       displayTitle = 'Placement team announcement';
                       displayIcon = <Megaphone className="w-3 h-3 text-primary-600" />;
                       meta = `by ${event.metadata?.announcedBy || 'Placement Team'}`;
                       body = desc;
-                      dateFormat = 'MMM dd, yyyy · h:mm a';
+                      formatEventDate = formatDisplayDateTime;
                     } else if (desc.includes('Bulk update performed')) {
                       const actionMatch = desc.match(/action=([^,]+)/);
                       const updatedMatch = desc.match(/updated=(\d+)/);
@@ -1039,7 +1040,7 @@ const JobDetails = () => {
                           )}
                           <div className="flex items-center gap-2 mt-1">
                             <p className="text-[10px] font-medium text-gray-400 uppercase tracking-tighter">
-                              {format(new Date(event.changedAt), dateFormat)}
+                              {formatEventDate(event.changedAt)}
                             </p>
                             {meta && (
                               <>
@@ -1323,7 +1324,7 @@ const JobDetails = () => {
                           </a>
                         </div>
                         <p className="text-[10px] text-gray-400 font-medium">
-                          Uploaded on {new Date(r.uploadedAt).toLocaleDateString()}
+                          Uploaded on {formatDisplayDate(r.uploadedAt)}
                         </p>
                       </div>
                     </label>
@@ -1476,7 +1477,7 @@ const JobDetails = () => {
                           </a>
                         </div>
                         <p className="text-[10px] text-gray-400 font-medium">
-                          Uploaded on {new Date(r.uploadedAt).toLocaleDateString()}
+                          Uploaded on {formatDisplayDate(r.uploadedAt)}
                         </p>
                       </div>
                     </label>
@@ -1767,7 +1768,7 @@ const JobDetails = () => {
                                   </div>
                                 </td>
                                   <td className="px-3 py-3 text-xs text-gray-600 whitespace-nowrap align-top">
-                                  {format(new Date(app.createdAt), 'MMM dd, yyyy')}
+                                  {formatDisplayDate(app.createdAt)}
                                 </td>
                                   <td className="px-3 py-3 text-center align-top">
                                   <StatusBadge status={app.status} />
@@ -1843,7 +1844,7 @@ const JobDetails = () => {
                                   </div>
                                 </td>
                                   <td className="px-3 py-3 text-xs text-gray-600 whitespace-nowrap align-top">
-                                  {format(new Date(app.createdAt), 'MMM dd, yyyy')}
+                                  {formatDisplayDate(app.createdAt)}
                                 </td>
                                   <td className="px-3 py-3 text-center align-top">
                                   <StatusBadge status={app.status} />

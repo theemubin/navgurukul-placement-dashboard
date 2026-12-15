@@ -4,6 +4,7 @@ import { LoadingSpinner } from '../../../components/common/UIComponents';
 import { Key, Trash2, CheckCircle, XCircle, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate } from '../../../utils/dateFormat';
 const AIKeysSettings = () => {
     const [aiKeys, setAiKeys] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -163,7 +164,7 @@ const AIKeysSettings = () => {
                                     <div>
                                         <div className="font-medium text-gray-900">{key.label}</div>
                                         <div className="text-sm text-gray-600 font-mono">{key.keyPreview}</div>
-                                        <div className="text-xs text-gray-500">Added {new Date(key.addedAt).toLocaleDateString()}</div>
+                                        <div className="text-xs text-gray-500">Added {formatDisplayDate(key.addedAt)}</div>
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-2">

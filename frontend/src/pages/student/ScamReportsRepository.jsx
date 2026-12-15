@@ -26,6 +26,7 @@ import { useAuth } from '../../context/AuthContext';
 import { scamReportsAPI } from '../../services/api';
 import { TrustScoreCircle, MiniCircularProgress } from '../../components/CircularProgress';
 import toast from 'react-hot-toast';
+import { formatDisplayDate } from '../../utils/dateFormat';
 
 const ScamReportsRepository = () => {
   const navigate = useNavigate();
@@ -208,11 +209,7 @@ const ScamReportsRepository = () => {
     if (diffDays === 1) return 'Yesterday';
     if (diffDays < 7) return `${diffDays} days ago`;
 
-    return new Intl.DateTimeFormat('en-IN', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric'
-    }).format(date);
+    return formatDisplayDate(date);
   };
 
   const getDashboardPath = () => {

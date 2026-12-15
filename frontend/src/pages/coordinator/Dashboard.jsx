@@ -4,6 +4,7 @@ import { statsAPI } from '../../services/api';
 import { StatsCard, LoadingSpinner } from '../../components/common/UIComponents';
 import { Briefcase, FileText, Users, TrendingUp, Building, Plus, GraduationCap, Eye } from 'lucide-react';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 /* ─── Reusable skeleton primitives ─────────────────────────────────────── */
 const Bone = ({ className = '' }) => (
   <div className={`bg-gray-200 rounded-md animate-pulse ${className}`} />
@@ -254,8 +255,8 @@ const CoordinatorDashboard = () => {
                         {student.name} ({student.readinessPercentage || 0}%)
                       </div>
                       <div className="text-gray-500">
-                        30%: {student.jobReady30At ? new Date(student.jobReady30At).toLocaleDateString() : '-'} |{' '}
-                        100%: {student.jobReady100At ? new Date(student.jobReady100At).toLocaleDateString() : '-'}
+                        30%: {student.jobReady30At ? formatDisplayDate(student.jobReady30At) : '-'} |{' '}
+                        100%: {student.jobReady100At ? formatDisplayDate(student.jobReady100At) : '-'}
                       </div>
                     </div>
                   ))}

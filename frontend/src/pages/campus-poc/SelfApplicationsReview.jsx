@@ -23,6 +23,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { CheckIcon, XMarkIcon } from '@heroicons/react/24/solid';
 
+import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
 const STATUS_OPTIONS = [
   { value: 'applied', label: 'Applied', color: 'bg-blue-100 text-blue-800' },
   { value: 'screening', label: 'Screening', color: 'bg-indigo-100 text-indigo-800' },
@@ -403,7 +404,7 @@ function SelfApplicationsReview() {
                               )}
                               <div className="flex items-center text-sm text-gray-500">
                                 <CalendarIcon className="w-4 h-4 mr-2 text-gray-400" />
-                                {new Date(app.applicationDate).toLocaleDateString()}
+                                {formatDisplayDate(app.applicationDate)}
                               </div>
                             </div>
                           </div>
@@ -547,7 +548,7 @@ function SelfApplicationsReview() {
 
               {detailModal.application.verifiedBy && (
                 <div className="text-[10px] text-center text-gray-400 font-medium">
-                  Last action by {detailModal.application.verifiedBy.firstName} on {new Date(detailModal.application.verifiedAt).toLocaleString()}
+                  Last action by {detailModal.application.verifiedBy.firstName} on {formatDisplayDateTime(detailModal.application.verifiedAt)}
                 </div>
               )}
             </div>

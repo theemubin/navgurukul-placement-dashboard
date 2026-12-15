@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 // Color configuration for stages
 const STAGE_COLORS = {
   gray: { bg: 'bg-gray-100 border-gray-300', header: 'bg-gray-500' },
@@ -126,7 +127,7 @@ const JobCard = ({ job, index, onExportJob, onSendMessage }) => {
             </span>
             <span className={`flex items-center ${isPast ? 'text-red-600' : isUrgent ? 'text-orange-600' : 'text-gray-500'}`}>
               <Calendar className="w-3.5 h-3.5 mr-1" />
-              {isPast ? 'Expired' : isUrgent ? `${deadlineDays}d left` : new Date(job.applicationDeadline).toLocaleDateString()}
+              {isPast ? 'Expired' : isUrgent ? `${deadlineDays}d left` : formatDisplayDate(job.applicationDeadline)}
             </span>
           </div>
 

@@ -14,6 +14,7 @@ import {
 import toast from 'react-hot-toast';
 import AIKeyModal from './AIKeyModal';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 // Student statuses offered as filters (spelling variants are matched on the server).
 const STUDENT_STATUS_OPTIONS = [
   { value: 'Active', label: 'Active' },
@@ -140,7 +141,7 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
     try {
       const d = new Date(dateStr);
       if (isNaN(d.getTime())) return dateStr;
-      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      return formatDisplayDate(d);
     } catch (e) {
       return dateStr;
     }
@@ -1110,7 +1111,7 @@ const PipelineBottleneckAnalyzer = ({ defaultStudentId = null, embedded = false 
                                 <div>
                                   <h4 className="font-bold text-sm text-gray-900">{app.job?.title || 'Job Application'}</h4>
                                   <p className="text-xs text-gray-500">
-                                    {app.job?.company?.name} • Applied: {new Date(app.createdAt).toLocaleDateString()}
+                                    {app.job?.company?.name} • Applied: {formatDisplayDate(app.createdAt)}
                                   </p>
                                   {app.latestNote?.comment && (
                                     <p

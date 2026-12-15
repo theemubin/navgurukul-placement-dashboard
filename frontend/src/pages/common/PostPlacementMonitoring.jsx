@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Building2, CalendarDays, CheckCircle2, ClipboardList, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import { dailyTrackerMonitoringAPI } from '../../services/api';
 import { Button, LoadingSpinner, StatusBadge } from '../../components/common/UIComponents';
+import { formatDisplayDate } from '../../utils/dateFormat';
 
 const formatDate = (value) => {
   if (!value) return 'N/A';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'N/A' : date.toLocaleDateString();
+  return Number.isNaN(date.getTime()) ? 'N/A' : formatDisplayDate(date);
 };
 
 const MonitoringDetail = ({ record, onBack }) => (

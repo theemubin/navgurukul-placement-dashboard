@@ -6,6 +6,7 @@ import SearchInput from '../../components/common/SearchInput';
 import { BulkUploadModal } from '../../components/common/BulkUpload';
 import { Users, Search, ChevronRight, GraduationCap, Upload, Filter, UserCheck, UserX, Clock, Briefcase, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
 
 const schools = [
   'School of Programming',
@@ -216,13 +217,13 @@ const POCStudents = () => {
   const formatDate = (value) => {
     if (!value) return '-';
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '-' : date.toLocaleDateString();
+    return Number.isNaN(date.getTime()) ? '-' : formatDisplayDate(date);
   };
 
   const formatDateTime = (value) => {
     if (!value) return '-';
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+    return Number.isNaN(date.getTime()) ? '-' : formatDisplayDateTime(date);
   };
 
   const joinNonEmpty = (parts = []) => {

@@ -12,6 +12,7 @@ const { cacheMiddleware } = require('../middleware/cache');
 const cacheService = require('../services/redisCacheService');
 const fs = require('fs');
 const { getSchoolQueryValues } = require('../utils/schoolEligibility');
+const { formatDisplayDate } = require('../utils/dateFormat');
 
 // Helper to get all campus IDs a POC is authorized to manage
 const getPOCManagedCampusIds = (user) => {
@@ -674,7 +675,7 @@ router.get('/export', auth, authorize('coordinator', 'manager'), async (req, res
         p.job.company.name,
         p.job.title,
         p.job.jobType,
-        p.updatedAt.toISOString().split('T')[0]
+        formatDisplayDate(p.updatedAt)
       ]);
     } else if (type === 'students') {
       headers = ['Name', 'Email', 'Enrollment No', 'Department', 'Batch', 'CGPA', 'Campus', 'LinkedIn', 'GitHub', 'Portfolio', 'Placement Status'];
@@ -3014,7 +3015,7 @@ router.get('/talent-pipeline/export', auth, authorize('manager', 'coordinator', 
           studentName: `${student.firstName || ''} ${student.lastName || ''}`.trim(),
           campus: campusName,
           school: schoolName,
-          joiningDate: joiningDate ? joiningDate.toLocaleDateString('en-IN') : '',
+          joiningDate: formatDisplayDate(joiningDate),
           currentModule: student.studentProfile?.currentModule || '',
           courseCompleted: `${readinessPercentage}%`,
           expectedPlacementReadyDate: '',
@@ -3058,7 +3059,7 @@ router.get('/talent-pipeline/export', auth, authorize('manager', 'coordinator', 
     const reportMeta = {
       campus: selectedCampusDoc?.name || (campus ? 'Selected Campus' : 'All Campuses'),
       school: school || 'All Schools',
-      exportedOn: new Date().toLocaleDateString('en-IN'),
+      exportedOn: formatDisplayDate(new Date()),
       placementTarget,
       achieved,
       achievementPct,

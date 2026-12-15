@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle, AlertCircle, Clock } from 'lucide-react';
 import { gharAPI } from '../../services/api';
+import { formatDisplayDateTime } from '../../utils/dateFormat';
 
 const GharSyncStatus = () => {
   const [syncStatus, setSyncStatus] = useState(null);
@@ -68,13 +69,7 @@ const GharSyncStatus = () => {
           <div className="flex items-center gap-2 text-sm">
             <Clock className="w-4 h-4 text-gray-400" />
             <span className="text-gray-600">
-              Last synced: {lastSyncDate.toLocaleString('en-IN', {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit'
-              })}
+              Last synced: {formatDisplayDateTime(lastSyncDate)}
             </span>
           </div>
         ) : (

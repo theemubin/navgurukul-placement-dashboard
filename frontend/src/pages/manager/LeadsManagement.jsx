@@ -17,6 +17,7 @@ import {
 import { toast } from 'react-hot-toast';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 
+import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
 const STAGES = [
     { id: 'lead open', label: 'Lead Open', color: 'blue' },
     { id: 'contacted', label: 'Contacted', color: 'yellow' },
@@ -118,7 +119,7 @@ const LeadCard = ({ lead, index, onAction }) => {
                         <div className="flex items-center gap-1.5 text-gray-400">
                             <Calendar className="w-3 h-3" />
                             <span className="text-[9px] font-bold uppercase tracking-wider">
-                                {new Date(lead.createdAt).toLocaleDateString()}
+                                {formatDisplayDate(lead.createdAt)}
                             </span>
                         </div>
                         {lead.statusHistory?.length > 0 && (
@@ -288,7 +289,7 @@ const HistoryModal = ({ isOpen, onClose, lead }) => {
                                                 Moved to: {entry.status}
                                             </div>
                                             <div className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">
-                                                {new Date(entry.updatedAt).toLocaleString()}
+                                                {formatDisplayDateTime(entry.updatedAt)}
                                             </div>
                                         </div>
                                         <div className="flex items-start gap-3">

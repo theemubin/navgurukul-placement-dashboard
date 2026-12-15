@@ -20,6 +20,7 @@ import LongTermStudentsTrend from '../../components/common/LongTermStudentsTrend
 import GharSyncStatus from '../../components/common/GharSyncStatus';
 import CommunicationDashboard from '../../components/manager/CommunicationDashboard';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const Dashboard = () => {
   const [stats, setStats] = useState(null);
   const [coordinatorStats, setCoordinatorStats] = useState([]);
@@ -766,7 +767,7 @@ const Dashboard = () => {
                   <td className="px-4 py-3 text-gray-600">{placement.role}</td>
                   <td className="px-4 py-3 text-gray-600">{placement.campus}</td>
                   <td className="px-4 py-3 text-gray-500 text-sm">
-                    {new Date(placement.date).toLocaleDateString()}
+                    {formatDisplayDate(placement.date)}
                   </td>
                 </tr>
               ))}

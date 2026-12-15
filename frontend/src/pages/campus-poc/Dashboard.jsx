@@ -14,6 +14,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import CampusJobAnnouncements from './CampusJobAnnouncements';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const JOB_TYPE_OPTIONS = [
   { id: 'full_time', label: 'Full Time' },
   { id: 'internship', label: 'Internships' },
@@ -1317,7 +1318,7 @@ const POCDashboard = () => {
                               <div className="text-right">
                                 <p className="text-[10px] text-gray-500 uppercase tracking-tighter">Deadline</p>
                                 <p className="text-xs font-bold text-gray-700">
-                                   {format(new Date(job.applicationDeadline), 'MMM dd, yyyy')}
+                                   {formatDisplayDate(job.applicationDeadline)}
                                 </p>
                               </div>
                             </div>
@@ -1561,7 +1562,7 @@ const POCDashboard = () => {
                                               }`}>
                                               <Clock className="w-3 h-3" />
                                               {isPast(new Date(job.applicationDeadline)) ? (
-                                                <span>Closed ({format(new Date(job.applicationDeadline), 'MMM dd')})</span>
+                                                <span>Closed ({formatDisplayDate(job.applicationDeadline)})</span>
                                               ) : (
                                                 <span className="font-bold uppercase tracking-tight">
                                                   Closing {formatDistanceToNow(new Date(job.applicationDeadline), { addSuffix: true })}
@@ -1743,10 +1744,10 @@ const POCDashboard = () => {
                               </div>
                               <div className="mt-1 text-[11px] text-gray-500 flex flex-wrap gap-3">
                                 <span>
-                                  30% date: {student.jobReady30At ? format(new Date(student.jobReady30At), 'dd MMM yyyy') : '-'}
+                                  30% date: {student.jobReady30At ? formatDisplayDate(student.jobReady30At) : '-'}
                                 </span>
                                 <span>
-                                  100% date: {student.jobReady100At ? format(new Date(student.jobReady100At), 'dd MMM yyyy') : '-'}
+                                  100% date: {student.jobReady100At ? formatDisplayDate(student.jobReady100At) : '-'}
                                 </span>
                               </div>
                             </div>
@@ -1968,7 +1969,7 @@ const POCDashboard = () => {
                                           <div>
                                             <h5 className="font-bold text-gray-900">{app.company}</h5>
                                             <p className="text-sm text-gray-600">{app.job}</p>
-                                            <p className="text-[10px] text-gray-400 uppercase font-bold mt-1">Applied on {new Date(app.appliedAt).toLocaleDateString()}</p>
+                                            <p className="text-[10px] text-gray-400 uppercase font-bold mt-1">Applied on {formatDisplayDate(app.appliedAt)}</p>
                                           </div>
                                         </div>
                                         <div className="flex items-center gap-4">
@@ -2455,7 +2456,7 @@ const CycleManagement = ({ cycles, onUpdate, showModal, setShowModal }) => {
                               <span className="text-[10px] text-gray-400 uppercase font-bold tracking-wider">Joined / Status</span>
                               <div className="flex items-center gap-1 mt-0.5">
                                 <span className="text-xs text-gray-800 truncate">
-                                  {doj ? new Date(doj).toLocaleDateString() : 'N/A'}
+                                  {doj ? formatDisplayDate(doj) : 'N/A'}
                                 </span>
                                 {student.monthsSpent !== null && (
                                   <span className="text-[10px] bg-primary-50 text-primary-700 px-1.5 py-0.5 rounded font-medium">
@@ -2574,7 +2575,7 @@ const CycleManagement = ({ cycles, onUpdate, showModal, setShowModal }) => {
                                   <div className="flex items-center gap-2 ml-2 flex-shrink-0">
                                     {student.dateOfPlacement ? (
                                       <span className="text-[10px] font-bold text-green-600 bg-green-50 px-1.5 py-0.5 rounded">
-                                        ✓ {new Date(student.dateOfPlacement).toLocaleDateString()}
+                                        ✓ {formatDisplayDate(student.dateOfPlacement)}
                                       </span>
                                     ) : (
                                       <span className="text-[10px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">In progress</span>

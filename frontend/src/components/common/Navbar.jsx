@@ -7,6 +7,7 @@ import { getNotificationUrl } from '../../utils/notificationUtils';
 import RoleRequestModal from './RoleRequestModal';
 import SystemStatusDot from './SystemStatusDot';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -178,7 +179,7 @@ const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
                         <p className="font-bold text-sm text-gray-900">{notif.title}</p>
                         <p className="text-sm text-gray-600 line-clamp-2 mt-0.5 leading-relaxed">{notif.message}</p>
                         <p className="text-[10px] font-bold text-gray-400 mt-2 uppercase tracking-tight">
-                          {new Date(notif.createdAt).toLocaleDateString()}
+                          {formatDisplayDate(notif.createdAt)}
                         </p>
                       </div>
                     ))

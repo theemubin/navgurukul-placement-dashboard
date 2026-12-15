@@ -5,6 +5,7 @@ import { postPlacementAPI } from '../../services/api';
 import { Button, LoadingSpinner, Modal, StatusBadge } from '../../components/common/UIComponents';
 import { completionText, getDocumentLabel } from '../../utils/postPlacement';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const POCPostPlacementTracking = () => {
   const [loading, setLoading] = useState(true);
   const [placements, setPlacements] = useState([]);
@@ -202,7 +203,7 @@ const POCPostPlacementTracking = () => {
             </div>
 
             <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl bg-gray-50 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-gray-400">Joining Date</p><p className="mt-1 text-sm font-bold text-gray-900">{placement.joiningDate ? new Date(placement.joiningDate).toLocaleDateString() : 'N/A'}</p></div>
+              <div className="rounded-2xl bg-gray-50 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-gray-400">Joining Date</p><p className="mt-1 text-sm font-bold text-gray-900">{placement.joiningDate ? formatDisplayDate(placement.joiningDate) : 'N/A'}</p></div>
               <div className="rounded-2xl bg-gray-50 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-gray-400">Batch</p><p className="mt-1 text-sm font-bold text-gray-900">{placement.batchYear || 'N/A'}</p></div>
               <div className="rounded-2xl bg-gray-50 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-gray-400">CTC / Salary</p><p className="mt-1 text-sm font-bold text-gray-900">{placement.ctc || placement.stipendOrSalary || 'N/A'}</p></div>
               <div className="rounded-2xl bg-gray-50 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-gray-400">Documentation</p><p className="mt-1 text-sm font-bold text-gray-900">{placement.completion?.percentage || 0}%</p></div>
@@ -222,7 +223,7 @@ const POCPostPlacementTracking = () => {
                       </div>
                       {required.dueDate && (
                         <p className={`mt-1 text-xs font-semibold ${required.overdue ? 'text-red-600' : 'text-gray-500'}`}>
-                          {required.overdue ? 'Overdue: ' : 'Due: '}{new Date(required.dueDate).toLocaleDateString()}
+                          {required.overdue ? 'Overdue: ' : 'Due: '}{formatDisplayDate(required.dueDate)}
                         </p>
                       )}
                       {document?.rejectionReason && <p className="mt-1 text-xs text-red-600">Reason: {document.rejectionReason}</p>}

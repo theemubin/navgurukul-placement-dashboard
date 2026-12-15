@@ -3,6 +3,7 @@ import { Upload, Trash2, Image as ImageIcon, AlertCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { loginBackgroundAPI } from '../../services/api';
 
+import { formatDisplayDateTime } from '../../utils/dateFormat';
 const LoginBackgrounds = () => {
   const [backgrounds, setBackgrounds] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -81,13 +82,7 @@ const LoginBackgrounds = () => {
   };
 
   const formatDate = (date) => {
-    return new Date(date).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    return formatDisplayDateTime(date);
   };
 
   if (loading) {

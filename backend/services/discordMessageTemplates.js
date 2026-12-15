@@ -1,4 +1,5 @@
 const { EmbedBuilder } = require('discord.js');
+const { formatDisplayDate } = require('../utils/dateFormat');
 
 class DiscordMessageTemplates {
     /**
@@ -30,7 +31,7 @@ class DiscordMessageTemplates {
                 { name: '📍 Location', value: job.location || 'Not specified', inline: true },
                 { name: '💼 Job Type', value: job.jobType?.replace('_', ' ').toUpperCase() || 'FULL TIME', inline: true },
                 { name: '💰 Salary', value: salaryText, inline: true },
-                { name: '📅 Deadline', value: new Date(job.applicationDeadline).toLocaleDateString('en-IN'), inline: true },
+                { name: '📅 Deadline', value: formatDisplayDate(job.applicationDeadline, 'Not specified'), inline: true },
                 { name: '👤 Coordinator', value: `${coordinator.firstName} ${coordinator.lastName}`, inline: true }
             )
             .setThumbnail(job.company.logo || 'https://cdn-icons-png.flaticon.com/512/2910/2910791.png')

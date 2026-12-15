@@ -8,8 +8,9 @@ import {
     ChevronDown, Activity
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { format, formatDistanceToNow, isPast } from 'date-fns';
+import { formatDistanceToNow, isPast } from 'date-fns';
 import { useAuth } from '../../context/AuthContext';
+import { formatDisplayDate, formatDisplayTime } from '../../utils/dateFormat';
 
 /* ────────────────────────────────────────────────────────
    SUB-COMPONENTS
@@ -261,7 +262,7 @@ const CompanyPanel = ({ companyName, questions, jobs }) => {
                                             <div className={`flex items-center gap-1 text-[10px] font-bold ${isExpired ? 'text-red-500' : 'text-gray-500'}`}>
                                                 <Calendar className="w-3 h-3" />
                                                 {isExpired ? 'Expired ' : 'Deadline '}
-                                                {format(deadline, 'MMM d')}
+                                                {formatDisplayDate(deadline)}
                                             </div>
                                         )}
                                         {job.applicantCount != null && (
@@ -621,7 +622,7 @@ const CoordinatorForum = () => {
                                             <div className="flex items-center gap-3 my-2">
                                                 <div className="flex-1 h-px bg-gray-200" />
                                                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">
-                                                    {format(new Date(q.createdAt), 'MMMM d, yyyy')}
+                                                    {formatDisplayDate(q.createdAt)}
                                                 </span>
                                                 <div className="flex-1 h-px bg-gray-200" />
                                             </div>
@@ -635,7 +636,7 @@ const CoordinatorForum = () => {
                                             <div className="flex-1">
                                                 <div className="flex items-baseline gap-2 mb-1">
                                                     <span className="text-[11px] font-bold text-gray-700">{studentName}</span>
-                                                    <span className="text-[10px] text-gray-400">{format(new Date(q.createdAt), 'h:mm a')}</span>
+                                                    <span className="text-[10px] text-gray-400">{formatDisplayTime(q.createdAt)}</span>
                                                     {q.jobTitle && (
                                                         <span className="text-[9px] font-extrabold text-primary-600 bg-primary-50 px-1.5 py-0.5 rounded-full">
                                                             {q.jobTitle}
@@ -659,7 +660,7 @@ const CoordinatorForum = () => {
                                             <div className="flex items-end gap-2.5 justify-end">
                                                 <div className="max-w-[82%]">
                                                     <div className="flex items-baseline justify-end gap-2 mb-1">
-                                                        <span className="text-[10px] text-gray-400">{format(new Date(q.answeredAt || q.updatedAt), 'h:mm a')}</span>
+                                                        <span className="text-[10px] text-gray-400">{formatDisplayTime(q.answeredAt || q.updatedAt)}</span>
                                                         <span className="text-[11px] font-bold text-primary-600">You</span>
                                                     </div>
                                                     <div className="bg-primary-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 shadow-md shadow-primary-100">

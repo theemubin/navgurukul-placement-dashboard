@@ -7,6 +7,7 @@ import { Search, Filter, Eye, CheckCircle, XCircle, Clock, MessageSquare, Downlo
 import PipelineBottleneckAnalyzer from '../../components/common/PipelineBottleneckAnalyzer';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const Applications = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -408,7 +409,7 @@ const Applications = () => {
               </div>
               <div className="col-span-1">
                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Applied On</p>
-                <p className="text-sm text-gray-600">{new Date(app.createdAt).toLocaleDateString()}</p>
+                <p className="text-sm text-gray-600">{formatDisplayDate(app.createdAt)}</p>
               </div>
               <div className="col-span-1">
                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Days Passed</p>
@@ -537,7 +538,7 @@ const Applications = () => {
                       <p className="text-sm text-gray-500">{app.job?.company?.name}</p>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600">{new Date(app.createdAt).toLocaleDateString()}</td>
+                  <td className="px-4 py-3 text-sm text-gray-600">{formatDisplayDate(app.createdAt)}</td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${getDaysBadgeClasses(getDaysPassed(app.createdAt))}`}>
                       {getDaysPassed(app.createdAt)}d
@@ -1023,7 +1024,7 @@ const Applications = () => {
                 {getStatusIcon(selectedApplication.status)}
                 <StatusBadge status={selectedApplication.status} />
                 <span className="text-sm text-gray-500">
-                  Applied on {new Date(selectedApplication.createdAt).toLocaleDateString()}
+                  Applied on {formatDisplayDate(selectedApplication.createdAt)}
                 </span>
               </div>
             </div>

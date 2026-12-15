@@ -18,6 +18,7 @@ const { syncJobAnnouncementsSafely } = require('../services/jobAnnouncementServi
 const { inferEmploymentType, parseDate } = require('../utils/postPlacement');
 const AIService = require('../services/aiService');
 const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
+const { formatDisplayDate } = require('../utils/dateFormat');
 
 const TERMINAL_APPLICATION_STATUSES = ['selected', 'rejected', 'withdrawn', 'offered', 'filled'];
 const PLACEMENT_OUTCOME_STATUSES = ['selected', 'offered', 'filled'];
@@ -1108,7 +1109,7 @@ router.get('/export/csv', auth, authorize('coordinator', 'manager'), async (req,
       app.job.title,
       app.job.company.name,
       app.status,
-      app.createdAt.toISOString().split('T')[0]
+      formatDisplayDate(app.createdAt)
     ]);
 
     const csv = [headers, ...rows].map(row => row.join(',')).join('\n');
@@ -1215,7 +1216,7 @@ router.post('/export/xls', auth, authorize('coordinator', 'manager'), async (req
 
       // 2. Education (Navgurukul)
       school: (app) => app.student?.studentProfile?.currentSchool || '',
-      joiningDate: (app) => app.student?.studentProfile?.joiningDate ? new Date(app.student.studentProfile.joiningDate).toLocaleDateString() : '',
+      joiningDate: (app) => app.student?.studentProfile?.joiningDate ? formatDisplayDate(app.student.studentProfile.joiningDate) : '',
       currentModule: (app) => app.student?.studentProfile?.currentModule || '',
       attendance: (app) => app.student?.studentProfile?.attendancePercentage || '',
 
@@ -1278,7 +1279,7 @@ router.post('/export/xls', auth, authorize('coordinator', 'manager'), async (req
       company: (app) => app.job?.company?.name || '',
       location: (app) => app.job?.location || '',
       status: (app) => app.status || '',
-      appliedDate: (app) => app.createdAt ? new Date(app.createdAt).toISOString().split('T')[0] : '',
+      appliedDate: (app) => formatDisplayDate(app.createdAt),
       expectedSalary: (app) => app.student?.studentProfile?.expectedSalary || '',
       coverLetter: (app) => app.coverLetter || '',
       feedback: (app) => app.feedback || app.coordinatorFeedback || ''

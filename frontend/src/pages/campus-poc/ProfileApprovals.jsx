@@ -3,6 +3,7 @@ import { userAPI } from '../../services/api';
 import { Card, Button, Badge, LoadingSpinner, Alert, Modal } from '../../components/common/UIComponents';
 import { FileText } from 'lucide-react';
 
+import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
 const ProfileApprovals = () => {
   const [pendingProfiles, setPendingProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -558,7 +559,7 @@ const ProfileApprovals = () => {
                 </div>
                 {profileData.lastSubmittedAt && (
                   <p className="text-xs text-gray-500 mt-2">
-                    Submitted: {new Date(profileData.lastSubmittedAt).toLocaleString()}
+                    Submitted: {formatDisplayDateTime(profileData.lastSubmittedAt)}
                   </p>
                 )}
 
@@ -585,8 +586,8 @@ const ProfileApprovals = () => {
                   />
                   <RenderField
                     label="Date of Birth"
-                    value={selectedStudent.dateOfBirth ? new Date(selectedStudent.dateOfBirth).toLocaleDateString() : ''}
-                    snapshotValue={profileData.lastApprovedSnapshot?.dateOfBirth ? new Date(profileData.lastApprovedSnapshot.dateOfBirth).toLocaleDateString() : ''}
+                    value={selectedStudent.dateOfBirth ? formatDisplayDate(selectedStudent.dateOfBirth) : ''}
+                    snapshotValue={profileData.lastApprovedSnapshot?.dateOfBirth ? formatDisplayDate(profileData.lastApprovedSnapshot.dateOfBirth) : ''}
                   />
                   <RenderField
                     label="Gender"
@@ -640,8 +641,8 @@ const ProfileApprovals = () => {
                   />
                   <RenderField
                     label="Joining Date"
-                    value={profileData.joiningDate ? new Date(profileData.joiningDate).toLocaleDateString() : ''}
-                    snapshotValue={profileData.lastApprovedSnapshot?.joiningDate ? new Date(profileData.lastApprovedSnapshot.joiningDate).toLocaleDateString() : ''}
+                    value={profileData.joiningDate ? formatDisplayDate(profileData.joiningDate) : ''}
+                    snapshotValue={profileData.lastApprovedSnapshot?.joiningDate ? formatDisplayDate(profileData.lastApprovedSnapshot.joiningDate) : ''}
                   />
                   <RenderField
                     label="Current Module"
@@ -762,8 +763,8 @@ const ProfileApprovals = () => {
                             {course.completionDate && (
                               <RenderField
                                 label="Date"
-                                value={new Date(course.completionDate).toLocaleDateString()}
-                                snapshotValue={snapshotCourse?.completionDate ? new Date(snapshotCourse.completionDate).toLocaleDateString() : null}
+                                value={formatDisplayDate(course.completionDate)}
+                                snapshotValue={snapshotCourse?.completionDate ? formatDisplayDate(snapshotCourse.completionDate) : null}
                                 className="ml-4 text-right"
                               />
                             )}
@@ -1057,7 +1058,7 @@ const ProfileApprovals = () => {
                             {history.status.replace('_', ' ')}
                           </Badge>
                           <span className="text-sm text-gray-500">
-                            {new Date(history.reviewedAt).toLocaleString()}
+                            {formatDisplayDateTime(history.reviewedAt)}
                           </span>
                         </div>
                         {history.comments && (

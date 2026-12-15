@@ -4,6 +4,7 @@ import { Card, Button, LoadingSpinner, Alert } from '../../components/common/UIC
 import { Key, Trash2, Eye, EyeOff, Plus, CheckCircle, XCircle, MessageSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const CoordinatorSettings = () => {
   const [aiKeys, setAiKeys] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -299,7 +300,7 @@ const CoordinatorSettings = () => {
                     <div className="font-medium text-gray-900">{key.label}</div>
                     <div className="text-sm text-gray-600 font-mono">{key.keyPreview}</div>
                     <div className="text-xs text-gray-500">
-                      Added {new Date(key.addedAt).toLocaleDateString()}
+                      Added {formatDisplayDate(key.addedAt)}
                     </div>
                   </div>
                 </div>

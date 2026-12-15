@@ -4,6 +4,7 @@ const pdfParse = pdfParseModule && (pdfParseModule.default || pdfParseModule);
 const cheerio = require('cheerio');
 const axios = require('axios');
 const { searchWeb } = require('../utils/searchHelper');
+const { formatDisplayDate } = require('../utils/dateFormat');
 
 class AIService {
   constructor(apiKeys) {
@@ -816,7 +817,7 @@ ${JSON.stringify(payload)}`;
         const prompt = `
 You are ScamRadar, a top-tier security expert specializing in Indian recruitment fraud and digital safety.
 
-CURRENT DATE: ${new Date().toLocaleDateString()}
+CURRENT DATE: ${formatDisplayDate(new Date())} (dd-mm-yyyy)
 
 CRITICAL SEARCH GUIDANCE:
 ${searchContext ? `WEB SEARCH CONTEXT:

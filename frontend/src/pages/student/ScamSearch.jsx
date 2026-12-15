@@ -49,6 +49,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useRef } from 'react';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const HISTORY_KEY = 'scamradar_history_v2';
 const REPORTS_KEY = 'scamradar_reports_v2';
 
@@ -523,7 +524,7 @@ const ScamDetector = () => {
         company: normalized.company,
         score: normalized.trustScore,
         verdictClass: vc,
-        date: new Date().toLocaleDateString(),
+        date: formatDisplayDate(new Date()),
         result: normalized
       });
     } catch (error) {
@@ -887,7 +888,7 @@ const ScamDetector = () => {
                   <div className="flex items-start gap-6">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1.5">
-                        <span className="text-[9px] text-gray-400 font-black uppercase tracking-widest">{new Date(report.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                        <span className="text-[9px] text-gray-400 font-black uppercase tracking-widest">{formatDisplayDate(report.createdAt)}</span>
                       </div>
 
                       <h3 className="text-lg font-black text-gray-900 group-hover:text-primary-600 transition-colors mb-1.5 tracking-tight leading-tight">

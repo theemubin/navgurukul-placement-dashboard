@@ -14,6 +14,7 @@ import {
     HeartIcon
 } from '@heroicons/react/24/outline';
 
+import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
 const STATUS_OPTIONS = [
     { value: 'pending', label: 'Pending', color: 'bg-yellow-100 text-yellow-800' },
     { value: 'approved', label: 'Approved', color: 'bg-green-100 text-green-800' },
@@ -340,7 +341,7 @@ function CoordinatorInterestRequests() {
                                     <div className="flex items-center gap-2">
                                         {getStatusBadge(request.status)}
                                         <span className="text-xs text-gray-500">
-                                            {new Date(request.createdAt).toLocaleDateString()}
+                                            {formatDisplayDate(request.createdAt)}
                                         </span>
                                     </div>
 
@@ -421,7 +422,7 @@ function CoordinatorInterestRequests() {
                                 <p><strong>Title:</strong> {detailModal.request.job?.title}</p>
                                 <p><strong>Company:</strong> {detailModal.request.job?.company?.name}</p>
                                 {detailModal.request.job?.applicationDeadline && (
-                                    <p><strong>Deadline:</strong> {new Date(detailModal.request.job.applicationDeadline).toLocaleDateString()}</p>
+                                    <p><strong>Deadline:</strong> {formatDisplayDate(detailModal.request.job.applicationDeadline)}</p>
                                 )}
                             </div>
                         </div>
@@ -484,7 +485,7 @@ function CoordinatorInterestRequests() {
                                         <p><strong>Reviewed By:</strong> {detailModal.request.reviewedBy.firstName} {detailModal.request.reviewedBy.lastName}</p>
                                     )}
                                     {detailModal.request.reviewedAt && (
-                                        <p><strong>Reviewed At:</strong> {new Date(detailModal.request.reviewedAt).toLocaleString()}</p>
+                                        <p><strong>Reviewed At:</strong> {formatDisplayDateTime(detailModal.request.reviewedAt)}</p>
                                     )}
                                     {detailModal.request.reviewNotes && (
                                         <p><strong>Notes:</strong> {detailModal.request.reviewNotes}</p>

@@ -16,11 +16,12 @@ import {
 } from 'lucide-react';
 import { dailyTrackerAPI, postPlacementAPI } from '../../services/api';
 import { Button, LoadingSpinner, StatusBadge } from '../../components/common/UIComponents';
+import { formatDisplayDate } from '../../utils/dateFormat';
 
 const formatDate = (value) => {
   if (!value) return 'Not recorded';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleDateString();
+  return Number.isNaN(date.getTime()) ? 'Not recorded' : formatDisplayDate(date);
 };
 
 const getTodayKey = () => {

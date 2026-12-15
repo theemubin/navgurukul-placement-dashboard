@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const ManagerStudents = () => {
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -714,7 +715,7 @@ const ManagerStudents = () => {
                             {app.status.charAt(0).toUpperCase() + app.status.slice(1)}
                           </Badge>
                           <div className="text-[10px] text-gray-400 mt-1">
-                            {new Date(app.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+                            {formatDisplayDate(app.createdAt)}
                           </div>
                         </div>
                       </div>
@@ -802,7 +803,7 @@ const ManagerStudents = () => {
                         </div>
                       </div>
                     </td>
-                    <td className="text-sm text-gray-500">{joinDate ? new Date(joinDate).toLocaleDateString() : '—'}</td>
+                    <td className="text-sm text-gray-500">{joinDate ? formatDisplayDate(joinDate) : '—'}</td>
                   </tr>
                 );
               })}

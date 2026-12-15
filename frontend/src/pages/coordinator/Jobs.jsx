@@ -5,10 +5,10 @@ import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-do
 import { jobAPI, settingsAPI, applicationAPI, userAPI } from '../../services/api';
 import { LoadingSpinner, StatusBadge, Pagination, EmptyState, ConfirmModal, StatsCard } from '../../components/common/UIComponents';
 import { Briefcase, Plus, Search, Edit, Trash2, MapPin, Calendar, Users, GraduationCap, Clock, LayoutGrid, List, Download, Settings, X, CheckCircle, XCircle, Pause, ChevronDown, ChevronUp, AlertCircle, Share2, Sparkles, Link as LinkIcon, RefreshCw, IndianRupee, UserCheck, MessageSquare } from 'lucide-react';
-import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import JobsKanban from './JobsKanban';
 import ApplicantTriageModal from './ApplicantTriageModal';
+import { formatDisplayDate, formatDisplayTime } from '../../utils/dateFormat';
 
 const CoordinatorJobs = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -840,7 +840,7 @@ const CoordinatorJobs = () => {
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Summary Stats</h2>
           <p className="text-xs text-gray-500">
-            {summaryLastUpdated ? `Last refreshed ${summaryLastUpdated.toLocaleTimeString()}` : 'Loaded once on page open'}
+            {summaryLastUpdated ? `Last refreshed ${formatDisplayTime(summaryLastUpdated)}` : 'Loaded once on page open'}
           </p>
         </div>
         <button
@@ -1188,7 +1188,7 @@ const CoordinatorJobs = () => {
                               <div className={`flex items-center gap-1.5 font-medium ${new Date(job.applicationDeadline) < new Date() ? 'text-red-500' : 'text-primary-600'
                                 }`}>
                                 <Calendar className="w-3.5 h-3.5" />
-                                {format(new Date(job.applicationDeadline), 'MMM dd, yyyy')}
+                                {formatDisplayDate(job.applicationDeadline)}
                               </div>
 
                               {/* Salary Badge */}

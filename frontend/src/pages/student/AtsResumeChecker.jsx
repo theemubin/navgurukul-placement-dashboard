@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate, formatDisplayTime } from '../../utils/dateFormat';
 const AtsResumeChecker = () => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -414,7 +415,7 @@ const AtsResumeChecker = () => {
                       {resume.fileName || `${resume.role || 'Resume'}.pdf`}
                     </h4>
                     <p className="text-xs text-gray-400 font-medium">
-                      Uploaded {resume.uploadedAt ? new Date(resume.uploadedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'recently'}
+                      Uploaded {resume.uploadedAt ? formatDisplayDate(resume.uploadedAt) : 'recently'}
                     </p>
                   </div>
 
@@ -460,7 +461,7 @@ const AtsResumeChecker = () => {
                       </div>
                       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                         {histories[resumeId].slice(0, 4).map((h, idx) => {
-                          const dateStr = new Date(h.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+                          const dateStr = formatDisplayDate(h.createdAt);
                           return (
                             <button
                               key={h._id || idx}
@@ -474,7 +475,7 @@ const AtsResumeChecker = () => {
                                 h.overallScore >= 60 ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100' :
                                 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                               }`}
-                              title={`Audit on ${new Date(h.createdAt).toLocaleDateString()}: ${h.overallScore}/100`}
+                              title={`Audit on ${formatDisplayDate(h.createdAt)}: ${h.overallScore}/100`}
                             >
                               <span>{dateStr}:</span>
                               <span>{h.overallScore}/100</span>
@@ -571,12 +572,8 @@ const AtsResumeChecker = () => {
                         {activeResumeHistories.map((item, index) => {
                           const isSelected = currentAnalysis?._id === item._id || (!selectedHistoryId && index === 0);
                           const score = item.overallScore;
-                          const auditDate = new Date(item.createdAt).toLocaleDateString('en-GB', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric'
-                          });
-                          const auditTime = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                          const auditDate = formatDisplayDate(item.createdAt);
+                          const auditTime = formatDisplayTime(item.createdAt);
 
                           return (
                             <button
@@ -631,7 +628,7 @@ const AtsResumeChecker = () => {
                     <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center justify-between text-xs text-amber-900 font-medium animate-fadeIn">
                       <div className="flex items-center gap-2">
                         <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>Viewing historical audit snapshot from {new Date(currentAnalysis.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} ({currentAnalysis.overallScore}/100).</span>
+                        <span>Viewing historical audit snapshot from {formatDisplayDate(currentAnalysis.createdAt)} ({currentAnalysis.overallScore}/100).</span>
                       </div>
                       <button
                         type="button"

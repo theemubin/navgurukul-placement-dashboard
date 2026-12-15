@@ -6,6 +6,7 @@ import { postPlacementAPI } from '../../services/api';
 import { Button, LoadingSpinner, Modal, StatusBadge } from '../../components/common/UIComponents';
 import { completionText, formatMonthYear, getDocumentLabel, toPeriodKey } from '../../utils/postPlacement';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const statusPillClasses = {
   Pending: 'bg-gray-100 text-gray-700',
   Uploaded: 'bg-blue-100 text-blue-700',
@@ -16,7 +17,7 @@ const statusPillClasses = {
 const formatPlacementDate = (value) => {
   if (!value) return 'Not recorded';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleDateString();
+  return Number.isNaN(date.getTime()) ? 'Not recorded' : formatDisplayDate(date);
 };
 
 const getSelfReportDocumentRequirements = (data) => {
@@ -329,7 +330,7 @@ const StudentPostPlacementTracking = () => {
           {required.period?.label && <p className="mt-1 text-xs font-semibold text-gray-500">{required.period.label}</p>}
           {required.dueDate && (
             <p className={`mt-1 text-xs font-semibold ${required.overdue ? 'text-red-600' : 'text-gray-500'}`}>
-              {required.overdue ? 'Overdue: ' : 'Due: '}{new Date(required.dueDate).toLocaleDateString()}
+              {required.overdue ? 'Overdue: ' : 'Due: '}{formatDisplayDate(required.dueDate)}
             </p>
           )}
           {document?.rejectionReason && <p className="mt-1 text-xs text-red-600">Reason: {document.rejectionReason}</p>}

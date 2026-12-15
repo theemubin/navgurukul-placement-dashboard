@@ -7,6 +7,7 @@ import { Bell, Check, CheckCheck, Trash2, Mail, Briefcase, Award, AlertCircle, M
 import { getNotificationUrl } from '../../utils/notificationUtils';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDateTime } from '../../utils/dateFormat';
 const Notifications = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -193,7 +194,7 @@ const Notifications = () => {
                 </p>
                 <p className="text-sm text-gray-600 mt-1">{notification.message}</p>
                 <p className="text-xs text-gray-400 mt-2">
-                  {new Date(notification.createdAt).toLocaleString()}
+                  {formatDisplayDateTime(notification.createdAt)}
                 </p>
               </div>
               <div className="flex items-center gap-2">

@@ -16,6 +16,7 @@ import {
   Bars2Icon
 } from '@heroicons/react/24/outline';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const STATUS_OPTIONS = [
   { value: 'applied', label: 'Applied', color: 'bg-blue-100 text-blue-800', stageColor: 'blue' },
   { value: 'screening', label: 'Screening', color: 'bg-indigo-100 text-indigo-800', stageColor: 'indigo' },
@@ -265,7 +266,7 @@ function SelfApplications({ highlightId = null }) {
         )}
         <p className="flex items-center gap-1.5">
           <CalendarIcon className="h-3.5 w-3.5 shrink-0" />
-          Applied {app.applicationDate ? new Date(app.applicationDate).toLocaleDateString() : 'Date not set'}
+          Applied {app.applicationDate ? formatDisplayDate(app.applicationDate) : 'Date not set'}
         </p>
         {app.source && <p className="truncate text-indigo-600">via {app.source}</p>}
         {app.notes && <p className="line-clamp-2 rounded bg-gray-50 p-2 text-gray-600">{app.notes}</p>}

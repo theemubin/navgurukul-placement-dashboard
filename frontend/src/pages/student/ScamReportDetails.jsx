@@ -41,6 +41,7 @@ import {
 import { scamReportsAPI } from '../../services/api';
 import { TrustScoreCircle, MiniCircularProgress } from '../../components/CircularProgress';
 import toast from 'react-hot-toast';
+import { formatDisplayDateTime } from '../../utils/dateFormat';
 
 const getIcon = (name, className = "w-4 h-4") => {
   const icons = {
@@ -166,13 +167,7 @@ const ScamReportDetails = () => {
   };
 
   const formatDate = (dateString) => {
-    return new Intl.DateTimeFormat('en-IN', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(new Date(dateString));
+    return formatDisplayDateTime(dateString);
   };
 
   // Comment functions

@@ -3,10 +3,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { applicationAPI } from '../../services/api';
 import { Alert, Pagination, ConfirmModal } from '../../components/common/UIComponents';
 import { FileText, XCircle, Building, CheckCircle, Clock, MessageCircle } from 'lucide-react';
-import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import PortalApplicationsKanban, { formatStatus } from './PortalApplicationsKanban';
 import StudentSelfApplications from './SelfApplications';
+import { formatDisplayDate } from '../../utils/dateFormat';
 
 const VALID_FILTERS = ['all', 'applied', 'interested', 'shortlisted', 'in_progress', 'selected', 'rejected', 'withdrawn'];
 const VIEWS = ['dashboard', 'personal'];
@@ -178,12 +178,8 @@ const StudentApplications = () => {
     }
   };
 
-  const formatDate = (date, formatStr = 'MMM dd, yyyy') => {
-    if (!date) return 'N/A';
-    const d = new Date(date);
-    if (isNaN(d.getTime())) return 'N/A';
-    return format(d, formatStr);
-  };
+  // Second argument kept for existing callers; every date shows as dd-mm-yyyy.
+  const formatDate = (date) => formatDisplayDate(date, 'N/A');
 
   return (
     <div className="space-y-6 animate-fadeIn">

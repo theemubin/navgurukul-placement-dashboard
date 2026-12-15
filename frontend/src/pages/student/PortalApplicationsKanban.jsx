@@ -68,7 +68,7 @@ const ApplicationCard = ({ application, onViewDetails, onWithdraw, formatDate })
           </span>
           <span className="flex items-center gap-1.5">
             <CalendarDays size={13} className="shrink-0 text-gray-400" />
-            Applied {formatDate(application.createdAt, 'MMM dd, yyyy')}
+            Applied {formatDate(application.createdAt)}
           </span>
         </div>
         {rounds.length > 0 && ['applied', 'shortlisted', 'hr_shortlisting', 'in_progress', 'interviewing', 'application_stage'].includes(application.status) && (
@@ -79,7 +79,7 @@ const ApplicationCard = ({ application, onViewDetails, onWithdraw, formatDate })
             {nextRound && (
               <p className="truncate text-gray-500">
                 Next: {nextRound.name || `Round ${currentRound + 1}`}
-                {nextRoundDate && ` · ${formatDate(nextRoundDate, 'MMM dd')}`}
+                {nextRoundDate && ` · ${formatDate(nextRoundDate)}`}
               </p>
             )}
           </>

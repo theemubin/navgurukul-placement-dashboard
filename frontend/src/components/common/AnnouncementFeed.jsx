@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { format } from 'date-fns';
 import { ArrowUpRight, CalendarDays, Check, CheckCheck, Megaphone, RefreshCw, UserRound } from 'lucide-react';
+import { formatDisplayDateTime } from '../../utils/dateFormat';
 
 const COLLAPSED_COUNT = 3;
 
 const formatDateLabel = (value) => {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Date unavailable' : format(date, 'MMM d, yyyy · h:mm a');
+  return Number.isNaN(date.getTime()) ? 'Date unavailable' : formatDisplayDateTime(date);
 };
 
 const AnnouncementMessage = ({ id, message }) => {

@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { Plus, MessageSquare, Edit, Save, X, BookOpen, Globe, Building2, ExternalLink, AlertCircle, Search, Filter } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
+import { formatDisplayDateTime } from '../../utils/dateFormat';
 const Settings = () => {
   const [settings, setSettings] = useState(null);
   const [initialSettings, setInitialSettings] = useState(null); // snapshot of fetched settings to detect accidental wipes
@@ -778,7 +779,7 @@ node scripts/promote_normalized_index_unique.js`;
                       {syncingSchools ? 'Syncing...' : 'Sync Schools from Ghar'}
                     </Button>
                     {lastSynced && (
-                      <div className="text-sm text-gray-500">Last sync: {new Date(lastSynced).toLocaleString()}</div>
+                      <div className="text-sm text-gray-500">Last sync: {formatDisplayDateTime(lastSynced)}</div>
                     )}
                   </div>
                   <Button

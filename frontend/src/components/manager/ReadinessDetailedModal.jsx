@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { Modal, LoadingSpinner, Badge } from '../common/UIComponents';
 import { Filter, Search, Calendar, Clock, Users } from 'lucide-react';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const ReadinessDetailedModal = ({ isOpen, onClose, students, loading }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [schoolFilter, setSchoolFilter] = useState('all');
@@ -101,7 +102,7 @@ const ReadinessDetailedModal = ({ isOpen, onClose, students, loading }) => {
                 <td className="px-3 py-2 text-[10px]">
                   <div className="flex items-center gap-1 text-gray-400">
                     <Calendar className="w-2.5 h-2.5" />
-                    {student.approvedAt ? new Date(student.approvedAt).toLocaleDateString() : '-'}
+                    {student.approvedAt ? formatDisplayDate(student.approvedAt) : '-'}
                   </div>
                   <div className="flex items-center gap-1 text-primary-600 font-bold">
                     <Clock className="w-2.5 h-2.5" />

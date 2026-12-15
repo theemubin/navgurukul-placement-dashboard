@@ -17,6 +17,7 @@ const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
 const { calculateMatch, getJobsWithMatch } = require('../services/matchService');
 const discordService = require('../services/discordService');
 const multer = require('multer');
+const { formatDisplayDate } = require('../utils/dateFormat');
 
 const VALID_JOB_TYPES = new Set(['full_time', 'part_time', 'internship', 'contract', 'paid_project']);
 const VALID_CEFR_LEVELS = new Set(['', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
@@ -2608,7 +2609,7 @@ router.patch('/:id/expected-update', auth, authorize('coordinator', 'manager'), 
     // Add to timeline
     job.timeline.push({
       event: 'custom',
-      description: `Expected update date set: ${req.body.expectedUpdateDate ? new Date(req.body.expectedUpdateDate).toLocaleDateString() : 'Cleared'}`,
+      description: `Expected update date set: ${req.body.expectedUpdateDate ? formatDisplayDate(req.body.expectedUpdateDate) : 'Cleared'}`,
       changedBy: req.userId,
       changedAt: new Date()
     });
@@ -3071,7 +3072,7 @@ router.post('/:id/export', auth, authorize('coordinator', 'manager'), async (req
 
       // 2. Navgurukul Education
       currentSchool: (app) => app.student?.studentProfile?.currentSchool || '',
-      joiningDate: (app) => app.student?.studentProfile?.joiningDate ? new Date(app.student.studentProfile.joiningDate).toLocaleDateString() : '',
+      joiningDate: (app) => app.student?.studentProfile?.joiningDate ? formatDisplayDate(app.student.studentProfile.joiningDate) : '',
       currentModule: (app) => app.student?.studentProfile?.currentModule || '',
       attendance: (app) => app.student?.studentProfile?.attendancePercentage || '',
 
@@ -3135,7 +3136,7 @@ router.post('/:id/export', auth, authorize('coordinator', 'manager'), async (req
       jobTitle: (app) => app.job?.title || '',
       company: (app) => app.job?.company?.name || '',
       status: (app) => app.status || '',
-      appliedDate: (app) => app.createdAt ? new Date(app.createdAt).toISOString().split('T')[0] : '',
+      appliedDate: (app) => formatDisplayDate(app.createdAt),
       currentRound: (app) => app.currentRound || 0,
       feedback: (app) => app.feedback || '',
       expectedSalary: (app) => app.student?.studentProfile?.expectedSalary || '',
@@ -3214,7 +3215,7 @@ router.post('/:id/export', auth, authorize('coordinator', 'manager'), async (req
         ['LOCATION', job.location],
         ['JOB TYPE', job.jobType.replace('_', ' ').toUpperCase()],
         ['TOTAL APPLICANTS', applications.length.toString()],
-        ['DATE GENERATED', new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })]
+        ['DATE GENERATED', formatDisplayDate(new Date())]
       ];
 
       jobSpecs.forEach(([label, value]) => {

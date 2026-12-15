@@ -3,6 +3,7 @@ import { UserCheck, UserX, Mail, Calendar, UserCog, CheckCircle } from 'lucide-r
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate } from '../../utils/dateFormat';
 const UserApprovals = () => {
   const [pendingUsers, setPendingUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -103,7 +104,7 @@ const UserApprovals = () => {
                     </div>
                     <div className="flex items-center text-sm text-gray-500 mt-1">
                       <Calendar className="h-4 w-4 mr-1" />
-                      Registered: {new Date(user.createdAt).toLocaleDateString()}
+                      Registered: {formatDisplayDate(user.createdAt)}
                     </div>
                   </div>
                 </div>

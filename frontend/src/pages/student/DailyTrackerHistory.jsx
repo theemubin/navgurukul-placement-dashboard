@@ -3,10 +3,11 @@ import { AlertTriangle, ArrowLeft, CalendarDays, ClipboardList, RefreshCw } from
 import { Link } from 'react-router-dom';
 import { dailyTrackerAPI } from '../../services/api';
 import { Button, LoadingSpinner } from '../../components/common/UIComponents';
+import { formatDisplayDate } from '../../utils/dateFormat';
 
 const formatDate = (value) => {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  return Number.isNaN(date.getTime()) ? value : formatDisplayDate(date);
 };
 
 const DailyTrackerHistory = () => {

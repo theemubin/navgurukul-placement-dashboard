@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
 // Indian States
 const indianStates = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh',
@@ -1244,7 +1245,7 @@ const StudentProfile = () => {
                     <div>
                       <label className="block text-xs font-medium text-gray-500 mb-1">Date of Birth</label>
                       <div className="p-2 bg-white border border-green-100 rounded-md text-sm leading-none h-9 flex items-center">
-                        {profile?.resolvedProfile?.dob ? new Date(profile.resolvedProfile.dob).toLocaleDateString() : 'Not Synced'}
+                        {profile?.resolvedProfile?.dob ? formatDisplayDate(profile.resolvedProfile.dob) : 'Not Synced'}
                       </div>
                     </div>
                   </div>
@@ -2596,7 +2597,7 @@ const StudentProfile = () => {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 text-xs text-gray-500">
-                      <span>Uploaded {new Date(resItem.uploadedAt).toLocaleDateString()}</span>
+                      <span>Uploaded {formatDisplayDate(resItem.uploadedAt)}</span>
                       <span>•</span>
                       <a
                         href={resolveResumeUrl(resItem.resumeLink || resItem.resume)}
@@ -2722,7 +2723,7 @@ const StudentProfile = () => {
                     <div>
                       <p className="text-sm font-bold text-indigo-800">Primary Resume ATS Score</p>
                       <p className="text-xs text-indigo-600">
-                        Last checked: {atsResult.checkedAt ? new Date(atsResult.checkedAt).toLocaleString() : 'just now'}
+                        Last checked: {atsResult.checkedAt ? formatDisplayDateTime(atsResult.checkedAt) : 'just now'}
                         {atsResult.qualityFlag === 'low_text_extraction' ? ' · Low extraction quality' : ''}
                       </p>
                     </div>

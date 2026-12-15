@@ -8,8 +8,8 @@ import {
   DollarSign, X, SlidersHorizontal, History, LayoutDashboard, ChevronRight,
   Settings2, ChevronDown, ChevronUp
 } from 'lucide-react';
-import { format } from 'date-fns';
 import { useAuth } from '../../context/AuthContext';
+import { formatDisplayDate } from '../../utils/dateFormat';
 
 // Color variant mapping for stage colors
 const COLOR_VARIANTS = {
@@ -499,7 +499,7 @@ const StudentJobs = () => {
                           <div className="w-6 h-6 rounded-lg bg-gray-50 flex items-center justify-center text-gray-400">
                              <Calendar size={12} />
                           </div>
-                          {format(new Date(job.applicationDeadline), 'MMM dd')}
+                          {formatDisplayDate(job.applicationDeadline)}
                         </div>
                         <div className="flex items-center gap-2.5 text-xs font-medium">
                           <div className="w-6 h-6 rounded-lg bg-gray-50 flex items-center justify-center text-gray-400">

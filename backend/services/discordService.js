@@ -3,6 +3,7 @@ const Settings = require('../models/Settings');
 const InterestRequest = require('../models/InterestRequest');
 const User = require('../models/User');
 const Campus = require('../models/Campus');
+const { formatDisplayDate } = require('../utils/dateFormat');
 
 const DIGEST_TIMEZONE = process.env.INTEREST_REQUEST_REMINDER_TIMEZONE || 'Asia/Kolkata';
 
@@ -389,7 +390,7 @@ class DiscordService {
                     { name: '📍 Location', value: job.location || 'Not specified', inline: true },
                     { name: '💼 Type', value: job.jobType.replace('_', ' ').toUpperCase(), inline: true },
                     { name: '💰 Salary', value: salaryText, inline: true },
-                    { name: '📅 Deadline', value: new Date(job.applicationDeadline).toLocaleDateString('en-IN'), inline: true },
+                    { name: '📅 Deadline', value: formatDisplayDate(job.applicationDeadline, 'Not specified'), inline: true },
                     { name: '🔗 Apply Here', value: `[Click to Apply](${applyUrl})`, inline: true }
                 )
                 .setTimestamp()
@@ -992,7 +993,7 @@ class DiscordService {
                     { name: '🏷️ Campus POC', value: context.pocMention || 'Not configured', inline: true },
                     { name: '🏢 Company', value: selfApplication.company.name, inline: true },
                     { name: '📍 Location', value: selfApplication.location || 'N/A', inline: true },
-                    { name: '📅 Date', value: new Date(selfApplication.applicationDate).toLocaleDateString('en-IN'), inline: true }
+                    { name: '📅 Date', value: formatDisplayDate(selfApplication.applicationDate, 'N/A'), inline: true }
                 )
                 .setTimestamp();
 
@@ -1164,7 +1165,7 @@ class DiscordService {
                 .addFields(
                     { name: '🏢 Company', value: job.company?.name || 'N/A', inline: true },
                     { name: '📍 Location', value: job.location || 'N/A', inline: true },
-                    { name: '📅 Deadline', value: job.applicationDeadline ? new Date(job.applicationDeadline).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Not specified', inline: true },
+                    { name: '📅 Deadline', value: job.applicationDeadline ? formatDisplayDate(job.applicationDeadline) : 'Not specified', inline: true },
                     { name: '🔗 Apply Directly', value: `[Dashboard Link](${applyUrl})` }
                 )
                 .setTimestamp()
