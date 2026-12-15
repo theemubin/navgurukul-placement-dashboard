@@ -209,6 +209,21 @@ function describeApplicationStatus(app) {
   return label;
 }
 
+/**
+ * The copy of an interest request that is safe to send to the student.
+ * Leaves out who reviewed it: PoC names are for staff only.
+ */
+function toStudentInterestRequest(request) {
+  if (!request) return request;
+  const plain = typeof request.toObject === 'function' ? request.toObject() : { ...request };
+  delete plain.reviewedBy;
+  delete plain.reviewedByName;
+  if (Array.isArray(plain.previousAttempts)) {
+    plain.previousAttempts = plain.previousAttempts.map(({ reviewedBy, reviewedByName, ...rest }) => rest);
+  }
+  return plain;
+}
+
 module.exports = {
   describeApplicationStatus,
   DEADLINE_REJECTION_REASON,
@@ -221,5 +236,6 @@ module.exports = {
   notifyPocsOfWithdrawal,
   notifyStudentApproved,
   notifyStudentRejected,
-  notifyCoordinatorsOfApproval
+  notifyCoordinatorsOfApproval,
+  toStudentInterestRequest
 };

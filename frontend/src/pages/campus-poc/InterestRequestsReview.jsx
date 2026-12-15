@@ -19,7 +19,7 @@ import {
 import { CheckIcon, XMarkIcon } from '@heroicons/react/24/solid';
 
 import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
-import { SelectedResumeLink, AttemptBadge, PreviousAttempts } from '../../components/common/InterestRequestExtras';
+import { SelectedResumeLink, AttemptBadge, PreviousAttempts, getReviewerName } from '../../components/common/InterestRequestExtras';
 const STATUS_OPTIONS = [
   { value: 'pending', label: 'Pending', color: 'bg-yellow-100 text-yellow-800' },
   { value: 'approved', label: 'Approved', color: 'bg-green-100 text-green-800' },
@@ -391,9 +391,9 @@ function InterestRequestsReview() {
                     )}
                   </div>
 
-                  {request.reviewedBy && (
+                  {getReviewerName(request) && (
                     <p className="text-xs text-gray-500">
-                      Reviewed by {request.reviewedBy?.firstName} {request.reviewedBy?.lastName}
+                      Reviewed by {getReviewerName(request)}
                     </p>
                   )}
                 </div>
@@ -528,8 +528,8 @@ function InterestRequestsReview() {
                   {detailModal.request.withdrawnAt && (
                     <p><strong>Withdrawn by student on:</strong> {formatDisplayDateTime(detailModal.request.withdrawnAt)}</p>
                   )}
-                  {detailModal.request.reviewedBy && (
-                    <p><strong>Reviewed By:</strong> {detailModal.request.reviewedBy.firstName} {detailModal.request.reviewedBy.lastName}</p>
+                  {getReviewerName(detailModal.request) && (
+                    <p><strong>Reviewed By:</strong> {getReviewerName(detailModal.request)}</p>
                   )}
                   {detailModal.request.reviewedAt && (
                     <p><strong>Reviewed At:</strong> {formatDisplayDateTime(detailModal.request.reviewedAt)}</p>

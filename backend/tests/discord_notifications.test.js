@@ -6,7 +6,7 @@ const discordService = require('../services/discordService');
 
 async function run() {
   const originalGetSettings = Settings.getSettings;
-  const originalFindOne = User.findOne;
+  const originalFind = User.find;
   const originalEnsureReady = discordService.ensureReady;
   const originalClient = discordService.client;
   const sent = [];
@@ -22,15 +22,20 @@ async function run() {
         }
       }
     });
-    User.findOne = () => ({
-      select: () => ({
-        lean: async () => ({
-          firstName: 'Campus',
-          lastName: 'POC',
-          discord: { userId: '123456789012345678' }
+    // Two PoCs on the campus; the one chosen in campus settings must come first
+    let lastPocQuery = null;
+    User.find = (query) => {
+      lastPocQuery = query;
+      return {
+        select: () => ({
+          lean: async () => ([
+            { _id: 'poc-2', firstName: 'Second', lastName: 'POC', discord: { userId: '223456789012345678' } },
+            { _id: 'poc-1', firstName: 'Campus', lastName: 'POC', discord: { userId: '123456789012345678' } },
+            { _id: 'poc-3', firstName: 'No', lastName: 'Discord', discord: { userId: 'not-an-id' } }
+          ])
         })
-      })
-    });
+      };
+    };
     discordService.ensureReady = async () => true;
     discordService.client = {
       channels: {
@@ -47,10 +52,15 @@ async function run() {
     const campus = {
       _id: 'campus-1',
       name: 'Pune',
-      discordChannelId: 'campus-channel'
+      discordChannelId: 'campus-channel',
+      discordPocUserId: 'poc-1'
     };
     const poc = await discordService.resolveCampusPoc(campus);
     assert.strictEqual(poc.discord.userId, '123456789012345678');
+    const allPocs = await discordService.resolveCampusPocs(campus);
+    assert.deepStrictEqual(allPocs.map((p) => p.discord.userId), ['123456789012345678', '223456789012345678']);
+    assert.ok(lastPocQuery.$or.some((cond) => cond._id === 'poc-1'), 'chosen PoC is included in the lookup');
+    const BOTH = '<@123456789012345678> <@223456789012345678>';
 
     const result = await discordService.sendProfileUpdate(
       {
@@ -69,11 +79,24 @@ async function run() {
       'main-channel',
       'campus-channel'
     ]);
-    assert.strictEqual(sent[0].payload.content, '<@123456789012345678>');
+    assert.strictEqual(sent[0].payload.content, BOTH);
     assert.deepStrictEqual(sent[0].payload.allowedMentions, {
       parse: [],
-      users: ['123456789012345678']
+      users: ['123456789012345678', '223456789012345678']
     });
+
+    // Interest request: every PoC with a saved Discord ID is tagged
+    sent.length = 0;
+    await discordService.sendInterestRequestNotification(
+      { reason: 'I have built two projects in this stack', matchDetails: { overallPercentage: 40 } },
+      { firstName: 'Student', lastName: 'Example', campus, discord: { userId: '' } },
+      { title: 'Developer', company: { name: 'Example Co' } }
+    );
+    assert.strictEqual(sent.length, 2);
+    assert.strictEqual(sent[0].payload.content, BOTH);
+    assert.deepStrictEqual(sent[0].payload.allowedMentions.users, ['123456789012345678', '223456789012345678']);
+    const pocField = sent[0].payload.embeds[0].data.fields.find((f) => f.name.includes('Campus POC'));
+    assert.strictEqual(pocField.value, BOTH);
 
     sent.length = 0;
     Settings.getSettings = async () => ({
@@ -142,7 +165,7 @@ async function run() {
     assert.strictEqual(failureResult.deliveries[0].error, 'Discord unavailable');
   } finally {
     Settings.getSettings = originalGetSettings;
-    User.findOne = originalFindOne;
+    User.find = originalFind;
     discordService.ensureReady = originalEnsureReady;
     discordService.client = originalClient;
   }

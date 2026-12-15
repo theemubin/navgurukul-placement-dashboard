@@ -73,6 +73,7 @@ const interestRequestSchema = new mongoose.Schema({
     rejectionReason: String,
     reviewNotes: String,
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    reviewedByName: String,
     reviewedAt: Date,
     withdrawnAt: Date,
     submittedAt: Date
@@ -83,6 +84,9 @@ const interestRequestSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
   },
+  // Name of the PoC who decided, saved at decision time so it stays even if the account changes.
+  // Staff-only: never send this to students.
+  reviewedByName: String,
   reviewedAt: Date,
   reviewNotes: String,
   rejectionReason: String,

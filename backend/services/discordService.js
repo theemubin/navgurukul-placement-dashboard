@@ -116,28 +116,45 @@ class DiscordService {
         return typeof userId === 'string' && /^\d{17,19}$/.test(userId);
     }
 
-    async resolveCampusPoc(campus) {
-        if (!campus?._id) return null;
+    /**
+     * Every active PoC of the campus who has a Discord ID saved in their profile.
+     * The PoC chosen in the campus settings (discordPocUserId) comes first.
+     */
+    async resolveCampusPocs(campus) {
+        if (!campus?._id) return [];
 
         const campusId = campus._id;
-        const query = campus.discordPocUserId
-            ? { _id: campus.discordPocUserId, role: 'campus_poc', isActive: true }
-            : {
+        const pocs = await User.find({
             role: 'campus_poc',
             isActive: true,
             $or: [
                 { campus: campusId },
-                { managedCampuses: campusId }
+                { managedCampuses: campusId },
+                ...(campus.discordPocUserId ? [{ _id: campus.discordPocUserId }] : [])
             ],
             'discord.userId': { $regex: /^\d{17,19}$/ }
-        };
-        const poc = await User.findOne(query).select('firstName lastName discord.userId').lean();
+        }).select('firstName lastName discord.userId').lean();
 
-        if (!poc || !this.isValidDiscordUserId(poc.discord?.userId)) {
+        const valid = (pocs || []).filter((poc) => this.isValidDiscordUserId(poc.discord?.userId));
+        if (valid.length === 0) {
             console.warn(`No configured Discord POC found for campus ${campus.name || campusId}`);
-            return null;
+            return [];
         }
-        return poc;
+
+        const primaryId = campus.discordPocUserId ? String(campus.discordPocUserId) : '';
+        const seen = new Set();
+        return valid
+            .sort((a, b) => (String(b._id) === primaryId) - (String(a._id) === primaryId))
+            .filter((poc) => {
+                if (seen.has(poc.discord.userId)) return false;
+                seen.add(poc.discord.userId);
+                return true;
+            });
+    }
+
+    async resolveCampusPoc(campus) {
+        const pocs = await this.resolveCampusPocs(campus);
+        return pocs[0] || null;
     }
 
     async getCampus(campus) {
@@ -150,9 +167,10 @@ class DiscordService {
 
     async getNotificationContext(campus) {
         const resolvedCampus = await this.getCampus(campus);
-        const poc = await this.resolveCampusPoc(resolvedCampus);
-        const pocMention = poc ? `<@${poc.discord.userId}>` : '';
-        return { campus: resolvedCampus, poc, pocMention };
+        const pocs = await this.resolveCampusPocs(resolvedCampus);
+        const pocUserIds = pocs.map((poc) => poc.discord.userId);
+        const pocMention = pocUserIds.map((userId) => `<@${userId}>`).join(' ');
+        return { campus: resolvedCampus, poc: pocs[0] || null, pocs, pocUserIds, pocMention };
     }
 
     async sendToChannels(channelIds, payload) {
@@ -386,7 +404,7 @@ class DiscordService {
                 .addFields(
                     { name: '🏢 Company', value: job.company.name, inline: true },
                     { name: '🎓 Campus', value: campusContext.campus?.name || 'All campuses', inline: true },
-                    { name: '🏷️ Campus POC', value: campusContexts.map((context) => context.pocMention).filter(Boolean).join(' ') || 'Not configured', inline: true },
+                    { name: '🏷️ Campus POC', value: [...new Set(campusContexts.flatMap((context) => context.pocUserIds))].map((userId) => `<@${userId}>`).join(' ') || 'Not configured', inline: true },
                     { name: '📍 Location', value: job.location || 'Not specified', inline: true },
                     { name: '💼 Type', value: job.jobType.replace('_', ' ').toUpperCase(), inline: true },
                     { name: '💰 Salary', value: salaryText, inline: true },
@@ -396,9 +414,8 @@ class DiscordService {
                 .setTimestamp()
                 .setFooter({ text: `Posted by ${coordinator.firstName} ${coordinator.lastName}` });
 
-            const pocMentions = campusContexts.map((context) => context.pocMention).filter(Boolean);
-            const pocUserIds = campusContexts.map((context) => context.poc?.discord?.userId);
-            const content = pocMentions.join(' ');
+            const pocUserIds = [...new Set(campusContexts.flatMap((context) => context.pocUserIds))];
+            const content = pocUserIds.map((userId) => `<@${userId}>`).join(' ');
             const message = await channel.send({
                 content,
                 embeds: [embed],
@@ -513,7 +530,7 @@ class DiscordService {
                 content: mentions.filter(Boolean).join(' '),
                 embeds: [embed],
                 mentionUserIds: [
-                    context.poc?.discord?.userId,
+                    ...context.pocUserIds,
                     settings.discordConfig?.mentionUsers ? student.discord?.userId : null
                 ]
             });
@@ -562,7 +579,7 @@ class DiscordService {
                 content: mentions.filter(Boolean).join(' '),
                 embeds: [embed],
                 mentionUserIds: [
-                    context.poc?.discord?.userId,
+                    ...context.pocUserIds,
                     settings.discordConfig?.mentionUsers ? student.discord?.userId : null
                 ]
             });
@@ -658,7 +675,12 @@ class DiscordService {
                     )
                     .setTimestamp();
 
-                await channel.send({ embeds: [embed] });
+                const context = await this.getNotificationContext(campus._id);
+                await channel.send({
+                    content: context.pocMention || undefined,
+                    embeds: [embed],
+                    allowedMentions: { parse: [], users: context.pocUserIds }
+                });
                 sentCount += 1;
             }
 
@@ -724,7 +746,7 @@ class DiscordService {
             const results = await this.sendToChannels(channelIds, {
                 content: mentions.filter(Boolean).join(' '),
                 embeds: [embed],
-                pocUserId: context.poc?.discord?.userId
+                mentionUserIds: context.pocUserIds
             });
             return { deliveries: results, messageId: results.find(result => result.messageId)?.messageId };
         } catch (error) {
@@ -1002,14 +1024,14 @@ class DiscordService {
                 embeds: [embed],
                 allowedMentions: {
                     parse: [],
-                    users: context.poc?.discord?.userId ? [context.poc.discord.userId] : []
+                    users: context.pocUserIds
                 }
             });
             const mainChannel = settings.discordConfig?.channels?.jobPostings
                 || settings.discordConfig?.channels?.general;
             const additionalDeliveries = await this.sendToChannels(
                 [mainChannel === channelId ? null : mainChannel],
-                { content: context.pocMention, embeds: [embed], pocUserId: context.poc?.discord?.userId }
+                { content: context.pocMention, embeds: [embed], mentionUserIds: context.pocUserIds }
             );
 
             let threadId = null;
@@ -1104,7 +1126,7 @@ class DiscordService {
                 embeds: [embed],
                 allowedMentions: {
                     parse: [],
-                    users: context.poc?.discord?.userId ? [context.poc.discord.userId] : []
+                    users: context.pocUserIds
                 }
             });
             const mainChannel = settings.discordConfig?.channels?.applicationUpdates
@@ -1112,7 +1134,7 @@ class DiscordService {
             const additionalDeliveries = await this.sendToChannels(
                 [context.campus?.discordChannelId, mainChannel]
                     .filter((channelId) => channelId && channelId !== channel.id),
-                { content: context.pocMention, embeds: [embed], pocUserId: context.poc?.discord?.userId }
+                { content: context.pocMention, embeds: [embed], mentionUserIds: context.pocUserIds }
             );
             return { messageId: message.id, deliveries: [{ channelId: channel.id, messageId: message.id }, ...additionalDeliveries] };
         } catch (error) {

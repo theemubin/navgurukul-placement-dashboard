@@ -1965,12 +1965,14 @@ router.post('/:id/interest', auth, authorize('student'), [
         rejectionReason: existingRequest.rejectionReason,
         reviewNotes: existingRequest.reviewNotes,
         reviewedBy: existingRequest.reviewedBy,
+        reviewedByName: existingRequest.reviewedByName,
         reviewedAt: existingRequest.reviewedAt,
         withdrawnAt: existingRequest.withdrawnAt,
         submittedAt: existingRequest.submittedAt || existingRequest.createdAt
       });
       Object.assign(existingRequest, requestFields, {
         reviewedBy: undefined,
+        reviewedByName: undefined,
         reviewedAt: undefined,
         reviewNotes: undefined,
         rejectionReason: undefined,
@@ -2030,7 +2032,7 @@ router.post('/:id/interest', auth, authorize('student'), [
 
     res.status(201).json({
       message: 'Interest request submitted successfully. Your Campus PoC will review it.',
-      interestRequest
+      interestRequest: interestService.toStudentInterestRequest(interestRequest)
     });
   } catch (error) {
     console.error('Submit interest error:', error);
@@ -2195,6 +2197,7 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
     const decision = {
       status,
       reviewedBy: req.userId,
+      reviewedByName: [req.user.firstName, req.user.lastName].filter(Boolean).join(' ').trim() || req.user.email || 'Campus PoC',
       reviewedAt: now,
       reviewNotes,
       rejectionReason: status === 'rejected' ? rejectionReason : undefined
@@ -2253,7 +2256,7 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
       console.error('Review interest request: application update failed, reverting:', err.message);
       await InterestRequest.updateOne(
         { _id: request._id },
-        { $set: { status: 'pending' }, $unset: { reviewedBy: 1, reviewedAt: 1, reviewNotes: 1, rejectionReason: 1, applicationCreated: 1 } }
+        { $set: { status: 'pending' }, $unset: { reviewedBy: 1, reviewedByName: 1, reviewedAt: 1, reviewNotes: 1, rejectionReason: 1, applicationCreated: 1 } }
       );
       return res.status(500).json({ message: 'Could not update the student\'s application. The request is still pending; please try again.' });
     }

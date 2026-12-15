@@ -55,8 +55,8 @@ export const PreviousAttempts = ({ request }) => {
             {attempt.rejectionReason && (
               <p className="mt-1 text-red-700"><strong>Reason:</strong> {attempt.rejectionReason}</p>
             )}
-            {attempt.reviewedBy?.firstName && (
-              <p className="mt-1 text-xs text-gray-500">By {attempt.reviewedBy.firstName} {attempt.reviewedBy.lastName}</p>
+            {getReviewerName(attempt) && (
+              <p className="mt-1 text-xs text-gray-500">By {getReviewerName(attempt)}</p>
             )}
             {attempt.reason && (
               <p className="mt-1 text-gray-600 line-clamp-2"><strong>Student said:</strong> {attempt.reason}</p>
@@ -66,4 +66,17 @@ export const PreviousAttempts = ({ request }) => {
       </div>
     </div>
   );
+};
+
+/**
+ * Name of the PoC who decided a request (staff pages only; never shown to students).
+ * Prefers the live account name, falls back to the name saved at decision time.
+ */
+export const getReviewerName = (request) => {
+  if (!request) return '';
+  const live = [request.reviewedBy?.firstName, request.reviewedBy?.lastName].filter(Boolean).join(' ').trim();
+  if (live) return live;
+  if (request.reviewedByName) return request.reviewedByName;
+  if (request.status === 'rejected' && request.reviewedAt && !request.reviewedBy) return 'System (deadline passed)';
+  return '';
 };

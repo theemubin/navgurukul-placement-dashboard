@@ -146,6 +146,7 @@ const section = (t) => say(`\n${t}`);
   ir = await getReq();
   appDoc = await getApp();
   check('request is rejected with the PoC reason', ir.status === 'rejected' && ir.rejectionReason === POC_REASON);
+  check('PoC name is saved on the request', ir.reviewedByName === 'Pia Poc', ir.reviewedByName);
   check('application is rejected right away with the PoC reason', appDoc.status === 'rejected' && appDoc.feedback === POC_REASON && appDoc.statusComment === POC_REASON);
   const lastHistory = appDoc.statusHistory[appDoc.statusHistory.length - 1];
   check('application history records the PoC reason and reviewer', lastHistory?.comment === POC_REASON && String(lastHistory?.changedBy) === String(poc._id));
@@ -168,6 +169,11 @@ const section = (t) => say(`\n${t}`);
   ir = await getReq();
   appDoc = await getApp();
   check('request is pending again with the new reason', ir.status === 'pending' && ir.reason === REASON_2 && !ir.rejectionReason);
+  check('earlier attempt keeps the PoC name', ir.previousAttempts[0]?.reviewedByName === 'Pia Poc' && !ir.reviewedByName);
+  {
+    const sent = JSON.stringify(res.body);
+    check('student\'s response does not include the PoC name', !sent.includes('Pia') && !sent.includes('reviewedBy'), sent.slice(0, 200));
+  }
   check('earlier attempt is kept with the PoC reason', ir.previousAttempts.length === 1 && ir.previousAttempts[0].rejectionReason === POC_REASON);
   check('same application reused, back to "interested", reason cleared', appDoc.status === 'interested' && appDoc.feedback === '' && appDoc.resume === RESUME_A);
   check('still only one application for this job', (await Application.countDocuments({ student: student._id, job: job._id })) === 1);
@@ -271,6 +277,16 @@ const section = (t) => say(`\n${t}`);
   res = await request(app).get('/api/jobs/interest-requests/all').set(as(poc));
   check('list loads for the PoC', res.status === 200, `status ${res.status}`);
   check('counts include withdrawn', res.body.counts && 'withdrawn' in res.body.counts, JSON.stringify(res.body.counts));
+  {
+    const listed = (res.body.requests || []).find((r) => String(r.job?._id || r.job) === String(job._id));
+    check('PoC list shows who approved', listed?.reviewedByName === 'Pia Poc' && listed?.reviewedBy?.firstName === 'Pia', JSON.stringify(listed && { n: listed.reviewedByName }));
+  }
+  res = await request(app).get(`/api/jobs/${job._id}/match`).set(as(student));
+  check('student job page data does not include the PoC name', res.status === 200 && !JSON.stringify(res.body.interestRequest || {}).includes('Pia'), `status ${res.status}`);
+  {
+    const notes = await Notification.find({ recipient: student._id });
+    check('student notifications never name the PoC', notes.length > 0 && notes.every((n) => !`${n.title} ${n.message}`.includes('Pia')), `${notes.length} notes`);
+  }
   res = await request(app).get(`/api/jobs/${job._id}/interest-requests`).set(as(poc));
   check('unused per-job list route is gone', res.status === 404, `status ${res.status}`);
 
