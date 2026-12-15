@@ -4,9 +4,10 @@ import { applicationAPI } from '../../services/api';
 import { Alert, Pagination, ConfirmModal } from '../../components/common/UIComponents';
 import { FileText, XCircle, Building, CheckCircle, Clock, MessageCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
-import PortalApplicationsKanban, { formatStatus } from './PortalApplicationsKanban';
+import PortalApplicationsKanban from './PortalApplicationsKanban';
 import StudentSelfApplications from './SelfApplications';
 import { formatDisplayDate } from '../../utils/dateFormat';
+import { getApplicationStatusInfo, isPocDecision } from '../../utils/applicationStatus';
 
 const VALID_FILTERS = ['all', 'applied', 'interested', 'shortlisted', 'in_progress', 'selected', 'rejected', 'withdrawn'];
 const VIEWS = ['dashboard', 'personal'];
@@ -255,7 +256,7 @@ const StudentApplications = () => {
 
         {[
           { label: 'Applied', count: 'applied', activeStyle: 'bg-blue-600 text-white ring-blue-600', inactiveStyle: 'bg-blue-50 text-blue-600 ring-blue-100 hover:bg-blue-100' },
-          { label: 'Interested', count: 'interested', activeStyle: 'bg-pink-600 text-white ring-pink-600', inactiveStyle: 'bg-pink-50 text-pink-600 ring-pink-100 hover:bg-pink-100' },
+          { label: 'Interest Pending', count: 'interested', activeStyle: 'bg-pink-600 text-white ring-pink-600', inactiveStyle: 'bg-pink-50 text-pink-600 ring-pink-100 hover:bg-pink-100' },
           { label: 'Shortlisted', count: 'shortlisted', activeStyle: 'bg-purple-600 text-white ring-purple-600', inactiveStyle: 'bg-purple-50 text-purple-600 ring-purple-100 hover:bg-purple-100' },
           { label: 'In Process', count: 'in_progress', activeStyle: 'bg-yellow-600 text-white ring-yellow-600', inactiveStyle: 'bg-yellow-50 text-yellow-600 ring-yellow-100 hover:bg-yellow-100' },
           { label: 'Selected', count: 'selected', activeStyle: 'bg-green-600 text-white ring-green-600', inactiveStyle: 'bg-green-50 text-green-600 ring-green-100 hover:bg-green-100' },
@@ -367,10 +368,12 @@ const StudentApplications = () => {
             {/* Status Hero */}
             <div className="text-center space-y-2 py-4">
               <div className="inline-block px-4 py-1.5 rounded-full bg-primary-100 text-primary-700 text-xs font-black uppercase tracking-widest mb-2">
-                {formatStatus(selectedApp?.status || '')}
+                {getApplicationStatusInfo(selectedApp).label}
               </div>
               {selectedApp?.status === 'selected' ? (
                 <h4 className="text-2xl font-black text-green-600">Congratulations! 🎉</h4>
+              ) : selectedApp?.applicationType === 'interest' && selectedApp?.status === 'interested' ? (
+                <h4 className="text-2xl font-black text-amber-600">Waiting for your Campus PoC</h4>
               ) : selectedApp?.status === 'rejected' ? (
                 <h4 className="text-2xl font-black text-red-600">Not This Time</h4>
               ) : (
@@ -380,7 +383,7 @@ const StudentApplications = () => {
 
               {selectedApp?.statusComment && (
                 <div className="bg-gray-50 border border-gray-100 rounded-lg p-3 mb-3">
-                  <h4 className="text-sm font-semibold text-gray-700">Coordinator Note</h4>
+                  <h4 className="text-sm font-semibold text-gray-700">{isPocDecision(selectedApp) ? 'Note from your Campus PoC' : 'Coordinator Note'}</h4>
                   <p className="text-sm text-gray-600 mt-1 italic">{selectedApp.statusComment}</p>
                 </div>
               )}
@@ -400,7 +403,7 @@ const StudentApplications = () => {
                     </div>
                     <div className="bg-primary-50 p-4 rounded-2xl rounded-tl-none border border-primary-100">
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-[10px] font-bold text-primary-700 uppercase">Latest Note from Team</span>
+                        <span className="text-[10px] font-bold text-primary-700 uppercase">{isPocDecision(selectedApp) ? 'Note from your Campus PoC' : 'Latest Note from Team'}</span>
                       </div>
                       <p className="text-sm text-gray-800 leading-relaxed italic font-medium">"{selectedApp.feedback}"</p>
                     </div>

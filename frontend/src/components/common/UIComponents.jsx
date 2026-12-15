@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { getApplicationStatusInfo, STATUS_TONE_CLASSES } from '../../utils/applicationStatus';
 
 export const StatsCard = ({ icon: Icon, title, label, value, subValue, color = 'primary', trend, onClick, compact = false, helpText = '', active = false }) => {
   const colorClasses = {
@@ -182,7 +183,14 @@ export const EmptyState = ({ icon: Icon, title, description, action }) => (
 );
 
 // Status Badge
-export const StatusBadge = ({ status }) => {
+// Pass `application` to show interest-request outcomes (e.g. "Rejected by PoC") instead of the bare status.
+export const StatusBadge = ({ status, application }) => {
+  if (application) {
+    const info = getApplicationStatusInfo(application);
+    if (info.tone !== 'default') {
+      return <span className={`badge ${STATUS_TONE_CLASSES[info.tone]}`}>{info.label}</span>;
+    }
+  }
   const statusConfig = {
     pending: { label: 'Pending', class: 'badge-pending' },
     scheduled: { label: 'Scheduled', class: 'bg-yellow-100 text-yellow-800' },
@@ -195,6 +203,7 @@ export const StatusBadge = ({ status }) => {
     in_progress: { label: 'In Progress', class: 'bg-yellow-100 text-yellow-800' },
     selected: { label: 'Selected', class: 'bg-green-100 text-green-800' },
     withdrawn: { label: 'Withdrawn', class: 'bg-gray-100 text-gray-800' },
+    interested: { label: 'Interest pending PoC approval', class: 'bg-amber-100 text-amber-800' },
     active: { label: 'Active', class: 'badge-active' },
     draft: { label: 'Draft', class: 'bg-gray-100 text-gray-800' },
     closed: { label: 'Closed', class: 'bg-red-100 text-red-800' },

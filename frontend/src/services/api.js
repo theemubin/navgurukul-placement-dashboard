@@ -303,7 +303,6 @@ export const jobAPI = {
   generateJobPostWithAI: (data) => api.post('/jobs/ai-fill', data),
   // Interest requests (for <60% match students)
   submitInterest: (jobId, data) => api.post(`/jobs/${jobId}/interest`, data),
-  getInterestRequests: (jobId, params) => api.get(`/jobs/${jobId}/interest-requests`, { params }),
   getAllInterestRequests: (params) => api.get(`/jobs/interest-requests/all`, { params }),
   reviewInterestRequest: (requestId, data) => api.patch(`/jobs/interest-requests/${requestId}`, data),
   // FAQ/Questions

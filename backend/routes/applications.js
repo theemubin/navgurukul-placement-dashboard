@@ -19,6 +19,8 @@ const { inferEmploymentType, parseDate } = require('../utils/postPlacement');
 const AIService = require('../services/aiService');
 const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
 const { formatDisplayDate } = require('../utils/dateFormat');
+const InterestRequest = require('../models/InterestRequest');
+const { resolveStudentResume, isReusableApplication, notifyPocsOfWithdrawal, describeApplicationStatus } = require('../services/interestRequestService');
 
 const TERMINAL_APPLICATION_STATUSES = ['selected', 'rejected', 'withdrawn', 'offered', 'filled'];
 const PLACEMENT_OUTCOME_STATUSES = ['selected', 'offered', 'filled'];
@@ -324,7 +326,7 @@ router.get('/', auth, async (req, res) => {
     if (summary === 'triage') {
       const [applications, total] = await Promise.all([
         Application.find(query)
-          .select('student job status currentRound roundResults specialRecommendation feedback createdAt updatedAt')
+          .select('student job status applicationType statusHistory currentRound roundResults specialRecommendation feedback createdAt updatedAt')
           .populate('student', 'firstName lastName email studentProfile.currentModule studentProfile.enrollmentNumber campus')
           .populate({
             path: 'student',
@@ -349,7 +351,7 @@ router.get('/', auth, async (req, res) => {
     if (summary === 'lite') {
       const [applications, total] = await Promise.all([
         Application.find(query)
-          .select('student job status statusComment currentRound roundResults createdAt updatedAt')
+          .select('student job status applicationType feedback statusComment statusHistory currentRound roundResults createdAt updatedAt')
           .populate('student', 'firstName lastName email studentProfile.currentSchool studentProfile.currentModule studentProfile.resume')
           .populate('job', 'title company.name jobType status interviewRounds')
           .skip((page - 1) * limit)
@@ -496,7 +498,12 @@ router.post('/', auth, authorize('student'), [
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { jobId, coverLetter, customResponses, type = 'regular', selectedResumeId } = req.body;
+    const { jobId, coverLetter, customResponses, type = 'regular', selectedResumeId, resume } = req.body;
+
+    // Interest requests have their own flow (POST /api/jobs/:id/interest) so the Campus PoC can review them
+    if (type !== 'regular') {
+      return res.status(400).json({ message: 'To show interest in a job, use the Show Interest button so your Campus PoC can review it.' });
+    }
 
     // Check if job exists and is active
     const job = await Job.findById(jobId);
@@ -518,7 +525,7 @@ router.post('/', auth, authorize('student'), [
     const studentReadiness = await StudentJobReadiness.findOne({ student: req.userId });
     const readinessRequirement = job.eligibility?.readinessRequirement || 'no';
 
-    if (type === 'regular') {
+    {
       if (readinessRequirement === 'yes') {
         if (!studentReadiness || studentReadiness.readinessPercentage < 100) {
           return res.status(403).json({
@@ -534,15 +541,10 @@ router.post('/', auth, authorize('student'), [
           });
         }
       }
-    } else if (type === 'interest') {
-      // Interest can be shown even if not ready
-      if (studentReadiness && studentReadiness.readinessPercentage === 100) {
-        return res.status(400).json({ message: 'You are already 100% Job Ready. Please apply directly!' });
-      }
     }
 
     // Validate mandatory custom requirements only for regular applications (students confirm during Apply)
-    if (type === 'regular' && job.customRequirements && job.customRequirements.length > 0) {
+    if (job.customRequirements && job.customRequirements.length > 0) {
       const mandatoryRequirements = job.customRequirements.filter(req => req.isMandatory);
       for (const req of mandatoryRequirements) {
         // customResponses should contain objects like { requirement: <string>, response: true }
@@ -559,52 +561,38 @@ router.post('/', auth, authorize('student'), [
       job: jobId
     });
 
-    if (existingApplication) {
-      return res.status(400).json({ message: 'You have already applied for this job' });
+    // A withdrawn application, or an interest the PoC rejected, can be replaced by a fresh application
+    if (existingApplication && !isReusableApplication(existingApplication)) {
+      const pendingInterest = existingApplication.applicationType === 'interest' && existingApplication.status === 'interested';
+      return res.status(400).json({
+        message: pendingInterest
+          ? 'Your interest request for this job is waiting for your Campus PoC to review it.'
+          : 'You have already applied for this job'
+      });
     }
 
-    // Get student's resume
+    // Use the resume the student picked (by id or URL), and only if it is one of their own
     const student = await User.findById(req.userId);
-
-    let resumeUrl = student.studentProfile?.resume;
-    let resumeSnapshot = null;
-
-    if (selectedResumeId && student.studentProfile?.resumes) {
-      const selectedResume = student.studentProfile.resumes.find(
-        r => r._id.toString() === selectedResumeId.toString()
-      );
-      if (selectedResume) {
-        resumeUrl = selectedResume.url;
-        resumeSnapshot = {
-          role: selectedResume.role,
-          url: selectedResume.url,
-          publicId: selectedResume.publicId,
-          uploadedAt: selectedResume.uploadedAt
-        };
-      }
+    const chosenResume = resolveStudentResume(student, selectedResumeId || resume);
+    if (!chosenResume) {
+      return res.status(400).json({ message: 'The selected resume was not found in your profile. Please pick one of your uploaded resumes.' });
     }
 
-    if (!resumeSnapshot) {
-      resumeSnapshot = {
-        role: 'Primary',
-        url: resumeUrl || student.studentProfile?.resume || student.studentProfile?.resumeLink || '',
-        publicId: '',
-        uploadedAt: new Date()
-      };
-      if (!resumeUrl) {
-        resumeUrl = resumeSnapshot.url;
-      }
-    }
-
-    const application = new Application({
-      student: req.userId,
-      job: jobId,
-      resume: resumeUrl,
-      resumeSnapshot,
-      coverLetter,
-      customResponses: customResponses || [],
-      applicationType: type,
-      status: type === 'interest' ? 'interested' : 'applied'
+    const now = new Date();
+    const application = existingApplication || new Application({ student: req.userId, job: jobId, statusHistory: [] });
+    application.resume = chosenResume.url;
+    application.resumeSnapshot = chosenResume.snapshot;
+    application.coverLetter = coverLetter;
+    application.customResponses = customResponses || [];
+    application.applicationType = 'regular';
+    application.status = 'applied';
+    application.feedback = '';
+    application.statusComment = '';
+    application.statusHistory.push({
+      status: 'applied',
+      changedAt: now,
+      changedBy: req.userId,
+      comment: existingApplication ? 'Applied again' : 'Applied'
     });
 
     await application.save();
@@ -617,11 +605,9 @@ router.post('/', auth, authorize('student'), [
     const notifications = coordinators.map(coordinator => ({
       recipient: coordinator._id,
       type: 'application_update',
-      title: type === 'interest' ? 'Expression of Interest' : 'New Application',
-      message: type === 'interest'
-        ? `${student.firstName} ${student.lastName} is interested in ${job.title} at ${job.company.name}`
-        : `${student.firstName} ${student.lastName} has applied for ${job.title} at ${job.company.name}`,
-      link: `/applications/${application._id}`,
+      title: 'New Application',
+      message: `${student.firstName} ${student.lastName} has applied for ${job.title} at ${job.company.name}`,
+      link: '/coordinator/applications',
       relatedEntity: { type: 'application', id: application._id }
     }));
 
@@ -1024,8 +1010,32 @@ router.put('/:id/withdraw', auth, authorize('student'), async (req, res) => {
       return res.status(400).json({ message: 'Cannot withdraw this application' });
     }
 
+    const wasPendingInterest = application.applicationType === 'interest' && application.status === 'interested';
+    const now = new Date();
     application.status = 'withdrawn';
+    application.statusHistory.push({ status: 'withdrawn', changedAt: now, changedBy: req.userId, comment: 'Withdrawn by student' });
     await application.save();
+
+    // Withdrawing a pending interest also withdraws the request, so the PoC cannot approve it afterwards
+    if (wasPendingInterest) {
+      const request = await InterestRequest.findOneAndUpdate(
+        { student: req.userId, job: application.job, status: 'pending' },
+        { $set: { status: 'withdrawn', withdrawnAt: now } },
+        { new: true }
+      );
+      if (request) {
+        try {
+          const [student, job] = await Promise.all([
+            User.findById(req.userId).select('firstName lastName campus'),
+            Job.findById(application.job).select('title company')
+          ]);
+          await notifyPocsOfWithdrawal(request, student, job);
+        } catch (notifyErr) {
+          console.error('Withdraw: PoC notification failed:', notifyErr.message);
+        }
+      }
+    }
+
     await cacheService.invalidateApplicationCache(req.userId);
     await invalidateCache(['cache:analytics:*']);
 
@@ -1108,7 +1118,7 @@ router.get('/export/csv', auth, authorize('coordinator', 'manager'), async (req,
       app.student.studentProfile?.portfolio || '',
       app.job.title,
       app.job.company.name,
-      app.status,
+      describeApplicationStatus(app),
       formatDisplayDate(app.createdAt)
     ]);
 
@@ -1278,7 +1288,7 @@ router.post('/export/xls', auth, authorize('coordinator', 'manager'), async (req
       jobTitle: (app) => app.job?.title || '',
       company: (app) => app.job?.company?.name || '',
       location: (app) => app.job?.location || '',
-      status: (app) => app.status || '',
+      status: (app) => describeApplicationStatus(app),
       appliedDate: (app) => formatDisplayDate(app.createdAt),
       expectedSalary: (app) => app.student?.studentProfile?.expectedSalary || '',
       coverLetter: (app) => app.coverLetter || '',

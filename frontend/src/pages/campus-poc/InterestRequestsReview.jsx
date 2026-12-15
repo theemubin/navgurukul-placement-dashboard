@@ -19,10 +19,12 @@ import {
 import { CheckIcon, XMarkIcon } from '@heroicons/react/24/solid';
 
 import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
+import { SelectedResumeLink, AttemptBadge, PreviousAttempts } from '../../components/common/InterestRequestExtras';
 const STATUS_OPTIONS = [
   { value: 'pending', label: 'Pending', color: 'bg-yellow-100 text-yellow-800' },
   { value: 'approved', label: 'Approved', color: 'bg-green-100 text-green-800' },
-  { value: 'rejected', label: 'Rejected', color: 'bg-red-100 text-red-800' }
+  { value: 'rejected', label: 'Rejected', color: 'bg-red-100 text-red-800' },
+  { value: 'withdrawn', label: 'Withdrawn', color: 'bg-gray-100 text-gray-700' }
 ];
 
 function InterestRequestsReview() {
@@ -37,7 +39,7 @@ function InterestRequestsReview() {
   const [processing, setProcessing] = useState(false);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [reviewForm, setReviewForm] = useState({ notes: '', rejectionReason: '' });
-  const [statusCounts, setStatusCounts] = useState({ pending: 0, approved: 0, rejected: 0 });
+  const [statusCounts, setStatusCounts] = useState({ pending: 0, approved: 0, rejected: 0, withdrawn: 0 });
 
   useEffect(() => {
     fetchRequests();
@@ -74,7 +76,7 @@ function InterestRequestsReview() {
       await jobAPI.reviewInterestRequest(reviewModal.request._id, {
         status,
         reviewNotes: reviewForm.notes,
-        rejectionReason: status === 'rejected' ? reviewForm.rejectionReason : undefined
+        rejectionReason: status === 'rejected' ? reviewForm.rejectionReason.trim() : undefined
       });
       setReviewModal({ open: false, request: null });
       setReviewForm({ notes: '', rejectionReason: '' });
@@ -146,7 +148,7 @@ function InterestRequestsReview() {
       )}
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card className="p-4">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-yellow-100 rounded-lg">
@@ -193,6 +195,23 @@ function InterestRequestsReview() {
               ) : (
                 <p className="text-2xl font-bold text-red-600">
                   {statusCounts.rejected}
+                </p>
+              )}
+            </div>
+          </div>
+        </Card>
+        <Card className="p-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-gray-100 rounded-lg">
+              <ClockIcon className="w-6 h-6 text-gray-600" />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm text-gray-600">Withdrawn</p>
+              {loading && requests.length === 0 ? (
+                <div className="h-8 bg-gray-200 rounded w-12 animate-pulse mt-1" />
+              ) : (
+                <p className="text-2xl font-bold text-gray-600">
+                  {statusCounts.withdrawn}
                 </p>
               )}
             </div>
@@ -346,6 +365,7 @@ function InterestRequestsReview() {
                 <div className="flex flex-col items-end gap-3">
                   <div className="flex items-center gap-2">
                     {getStatusBadge(request.status)}
+                    <AttemptBadge request={request} />
                     <span className="text-xs text-gray-500">
                       {formatDisplayDate(request.createdAt)}
                     </span>
@@ -459,6 +479,12 @@ function InterestRequestsReview() {
               </div>
             </div>
 
+            {/* Selected Resume */}
+            <div>
+              <h4 className="font-semibold text-gray-900 mb-2">Resume Sent</h4>
+              <SelectedResumeLink request={detailModal.request} />
+            </div>
+
             {/* Student's Reason */}
             <div>
               <h4 className="font-semibold text-gray-900 mb-2">Student's Reason</h4>
@@ -489,14 +515,19 @@ function InterestRequestsReview() {
               </div>
             )}
 
+            <PreviousAttempts request={detailModal.request} />
+
             {/* Review Info */}
             {detailModal.request.status !== 'pending' && (
               <div>
                 <h4 className="font-semibold text-gray-900 mb-2">Review Information</h4>
                 <div className={`p-4 rounded-lg ${
-                  detailModal.request.status === 'approved' ? 'bg-green-50' : 'bg-red-50'
+                  detailModal.request.status === 'approved' ? 'bg-green-50' : detailModal.request.status === 'withdrawn' ? 'bg-gray-50' : 'bg-red-50'
                 }`}>
                   <p><strong>Status:</strong> {detailModal.request.status}</p>
+                  {detailModal.request.withdrawnAt && (
+                    <p><strong>Withdrawn by student on:</strong> {formatDisplayDateTime(detailModal.request.withdrawnAt)}</p>
+                  )}
                   {detailModal.request.reviewedBy && (
                     <p><strong>Reviewed By:</strong> {detailModal.request.reviewedBy.firstName} {detailModal.request.reviewedBy.lastName}</p>
                   )}
@@ -550,6 +581,14 @@ function InterestRequestsReview() {
               </div>
             </div>
 
+            {/* Resume the student chose */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Resume Sent</label>
+              <SelectedResumeLink request={reviewModal.request} />
+            </div>
+
+            <PreviousAttempts request={reviewModal.request} />
+
             {/* Review Notes */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -567,7 +606,7 @@ function InterestRequestsReview() {
             {/* Rejection Reason */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                Rejection Reason (if rejecting)
+                Rejection Reason (required to reject — the student will see this)
               </label>
               <textarea
                 value={reviewForm.rejectionReason}
@@ -593,14 +632,14 @@ function InterestRequestsReview() {
                 variant="danger"
                 className="flex-1"
                 onClick={() => handleReview('rejected')}
-                disabled={processing || !reviewForm.rejectionReason}
+                disabled={processing || !reviewForm.rejectionReason.trim()}
               >
                 <XMarkIcon className="w-5 h-5 mr-1" />
                 Reject
               </Button>
             </div>
 
-            {!reviewForm.rejectionReason && (
+            {!reviewForm.rejectionReason.trim() && (
               <p className="text-xs text-gray-500 text-center">
                 Please provide a rejection reason before rejecting
               </p>

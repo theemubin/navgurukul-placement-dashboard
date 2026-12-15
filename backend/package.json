@@ -13,6 +13,7 @@
     "test": "node tests/run_ats_tests.js",
     "test:discord": "node tests/discord_notifications.test.js",
     "test:dates": "node tests/date_format.test.js",
+    "test:interest": "node tests/interest_flow.test.js",
     "migrate:skill-ids": "node scripts/migrate_skill_ids.js",
     "migrate:skill-ids:dry": "node scripts/migrate_skill_ids.js --dry-run",
     "migrate:skills:normalized": "node scripts/backfill_normalized_skill_name.js"
@@ -45,6 +46,8 @@
     "swagger-ui-express": "^5.0.0"
   },
   "devDependencies": {
-    "nodemon": "^3.0.2"
+    "mongodb-memory-server": "^12.0.0",
+    "nodemon": "^3.0.2",
+    "supertest": "^7.3.2"
   }
 }

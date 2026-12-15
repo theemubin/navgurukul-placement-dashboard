@@ -533,7 +533,7 @@ class DiscordService {
             const context = await this.getNotificationContext(student.campus);
             const channelIds = await this.getConfiguredChannels(settings, 'applicationUpdates', context.campus);
 
-            const applyLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/campus-poc/interest-requests/${interestRequest._id}`;
+            const applyLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/campus-poc/interest-requests`;
             const reasons = (interestRequest.reason || '').trim();
             const gapText = Array.isArray(interestRequest.acknowledgedGaps) && interestRequest.acknowledgedGaps.length > 0
                 ? interestRequest.acknowledgedGaps.slice(0, 5).join(', ')

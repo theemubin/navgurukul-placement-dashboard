@@ -155,6 +155,20 @@ const PublicRoute = ({ children }) => {
   return children;
 };
 
+// Older notifications linked to /applications/<id>, a page that does not exist. Send them to the right list.
+const LegacyApplicationLink = () => {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <Navigate to="/login" replace />;
+  const targets = {
+    student: '/student/applications',
+    coordinator: '/coordinator/applications',
+    campus_poc: '/campus-poc',
+    manager: '/manager'
+  };
+  return <Navigate to={targets[user.role] || '/'} replace />;
+};
+
 function App() {
   return (
     <SchoolsProvider>
@@ -185,6 +199,7 @@ function App() {
       <Route path="/" element={<Navigate to="/portfolios" replace />} />
       <Route path="/portfolios" element={<Portfolios />} />
       <Route path="/jobs/:id" element={<JobDetails />} />
+      <Route path="/applications/:id" element={<LegacyApplicationLink />} />
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
       <Route path="/auth/login" element={<Navigate to="/login" replace />} />
       <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
@@ -227,6 +242,7 @@ function App() {
         <Route path="job-readiness" element={<UnifiedJobReadiness />} />
         <Route path="self-applications" element={<POCSelfApplicationsReview />} />
         <Route path="interest-requests" element={<POCInterestRequestsReview />} />
+        <Route path="interest-requests/:requestId" element={<Navigate to="/campus-poc/interest-requests" replace />} />
         <Route path="skills" element={<POCSkills />} />
         <Route path="profile-options" element={<POCCouncilPosts />} />
         <Route path="council-posts" element={<POCCouncilPosts />} />

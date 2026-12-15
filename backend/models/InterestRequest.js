@@ -49,14 +49,35 @@ const interestRequestSchema = new mongoose.Schema({
   }],
   // How student plans to address the gaps
   improvementPlan: String,
-  // The specific resume the student chose to apply with
+  // The specific resume the student chose to apply with (URL) and a copy of its details
   resume: String,
-  // Request status
+  resumeSnapshot: {
+    role: String,
+    url: String,
+    publicId: String,
+    uploadedAt: Date
+  },
+  // Request status. 'withdrawn' = the student withdrew before the PoC decided.
   status: {
     type: String,
-    enum: ['pending', 'approved', 'rejected'],
+    enum: ['pending', 'approved', 'rejected', 'withdrawn'],
     default: 'pending'
   },
+  withdrawnAt: Date,
+  // When the student submits again after a rejection or withdrawal, the earlier attempt is kept here
+  previousAttempts: [{
+    reason: String,
+    improvementPlan: String,
+    resume: String,
+    status: String,
+    rejectionReason: String,
+    reviewNotes: String,
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    reviewedAt: Date,
+    withdrawnAt: Date,
+    submittedAt: Date
+  }],
+  submittedAt: { type: Date, default: Date.now },
   // Campus PoC review
   reviewedBy: {
     type: mongoose.Schema.Types.ObjectId,
@@ -79,52 +100,5 @@ const interestRequestSchema = new mongoose.Schema({
 interestRequestSchema.index({ student: 1, job: 1 }, { unique: true });
 interestRequestSchema.index({ status: 1, createdAt: -1 });
 interestRequestSchema.index({ job: 1, status: 1 });
-
-// Static method to get pending requests for a campus
-interestRequestSchema.statics.getPendingForCampus = async function(campusId) {
-  return this.aggregate([
-    { $match: { status: 'pending' } },
-    {
-      $lookup: {
-        from: 'users',
-        localField: 'student',
-        foreignField: '_id',
-        as: 'studentInfo'
-      }
-    },
-    { $unwind: '$studentInfo' },
-    { $match: { 'studentInfo.campus': campusId } },
-    {
-      $lookup: {
-        from: 'jobs',
-        localField: 'job',
-        foreignField: '_id',
-        as: 'jobInfo'
-      }
-    },
-    { $unwind: '$jobInfo' },
-    {
-      $project: {
-        student: {
-          _id: '$studentInfo._id',
-          firstName: '$studentInfo.firstName',
-          lastName: '$studentInfo.lastName',
-          email: '$studentInfo.email'
-        },
-        job: {
-          _id: '$jobInfo._id',
-          title: '$jobInfo.title',
-          company: '$jobInfo.company.name'
-        },
-        matchDetails: 1,
-        reason: 1,
-        acknowledgedGaps: 1,
-        improvementPlan: 1,
-        createdAt: 1
-      }
-    },
-    { $sort: { createdAt: -1 } }
-  ]);
-};
 
 module.exports = mongoose.model('InterestRequest', interestRequestSchema);

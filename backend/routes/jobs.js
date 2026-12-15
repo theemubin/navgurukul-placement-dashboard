@@ -16,6 +16,8 @@ const AIService = require('../services/aiService');
 const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
 const { calculateMatch, getJobsWithMatch } = require('../services/matchService');
 const discordService = require('../services/discordService');
+const interestService = require('../services/interestRequestService');
+const cacheService = require('../services/redisCacheService');
 const multer = require('multer');
 const { formatDisplayDate } = require('../utils/dateFormat');
 
@@ -716,7 +718,7 @@ router.get('/:id/match', auth, authorize('student'), async (req, res) => {
     const matchDetails = calculateMatch(student, job, { schoolParents: settings.schoolParents });
 
     // Run expiration check for any pending request past deadline
-    await expirePastDeadlineInterestRequests(req.params.id);
+    await interestService.expirePastDeadlineInterestRequests(req.params.id);
 
     // Check if student has an existing interest request
     const existingInterest = await InterestRequest.findOne({
@@ -738,7 +740,11 @@ router.get('/:id/match', auth, authorize('student'), async (req, res) => {
       interestRequest: existingInterest ? {
         status: resolvedStatus,
         rejectionReason: resolvedReason,
-        createdAt: existingInterest.createdAt
+        reviewNotes: existingInterest.reviewNotes,
+        createdAt: existingInterest.submittedAt || existingInterest.createdAt,
+        attempts: (existingInterest.previousAttempts?.length || 0) + 1,
+        // Student may submit again after a rejection or withdrawal while the job is still open
+        canResubmit: interestService.RESUBMITTABLE_STATUSES.includes(resolvedStatus) && !isPastDeadline
       } : null
     });
   } catch (error) {
@@ -1815,78 +1821,17 @@ router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
   }
 });
 
-// Helper to auto-reject unapproved interest requests past the job application deadline
-const expirePastDeadlineInterestRequests = async (filterJobId = null) => {
-  try {
-    const now = new Date();
-    const query = { status: 'pending' };
-    if (filterJobId) query.job = filterJobId;
-
-    const pendingRequests = await InterestRequest.find(query).populate('job').populate('student');
-    for (const req of pendingRequests) {
-      if (req.job && req.job.applicationDeadline && new Date(req.job.applicationDeadline) < now) {
-        // Atomic update: only transition if still pending to prevent duplicate processing
-        const updated = await InterestRequest.findOneAndUpdate(
-          { _id: req._id, status: 'pending' },
-          {
-            status: 'rejected',
-            rejectionReason: 'PoC has not approved before deadline',
-            reviewNotes: 'Automatically rejected because Campus PoC did not approve before the application deadline.',
-            reviewedAt: now
-          },
-          { new: true }
-        );
-
-        // Only proceed with side effects if this process performed the transition
-        if (updated) {
-          const Application = require('../models/Application');
-          try {
-            await Application.updateMany(
-              { student: req.student, job: req.job._id, applicationType: 'interest', status: { $in: ['applied', 'interested', 'pending'] } },
-              {
-                $set: {
-                  status: 'rejected',
-                  feedback: 'PoC has not approved before deadline',
-                  statusComment: 'PoC has not approved before deadline'
-                },
-                $push: {
-                  statusHistory: {
-                    status: 'rejected',
-                    changedAt: now,
-                    comment: 'PoC has not approved before deadline'
-                  }
-                }
-              }
-            );
-          } catch (appUpdateErr) {
-            console.error(`Failed to update Application for rejected InterestRequest ${req._id}:`, appUpdateErr);
-            console.error(`InterestRequest is 'rejected' but Application may still be 'interested'. Reconciliation will retry on next scheduler run.`);
-            // Don't send Discord notification if Application update failed to avoid inconsistency
-            return;
-          }
-
-          // Send Discord notification for auto-rejection
-          try {
-            await discordService.sendInterestRequestRejectionNotification(req, req.student, req.job);
-          } catch (discordErr) {
-            console.error('Failed to send Discord notification for auto-rejected interest request:', discordErr);
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Error expiring past deadline interest requests:', err);
-  }
-};
-
 // === Interest Request Routes ===
+// Rules live in services/interestRequestService.js.
 
-// Submit interest request (for students with <60% match)
+const OPEN_JOB_STATUSES = ['active', 'application_stage', 'hr_shortlisting', 'interviewing'];
+
+// Submit interest request (for students who cannot apply directly)
 /**
  * @swagger
  * /api/jobs/{id}/interest:
  *   post:
- *     summary: Express interest in a job (student)
+ *     summary: Show interest in a job (student). Allowed again after a rejection or withdrawal.
  *     tags: [Jobs]
  *     security:
  *       - bearerAuth: []
@@ -1901,77 +1846,96 @@ const expirePastDeadlineInterestRequests = async (filterJobId = null) => {
  *         application/json:
  *           schema:
  *             type: object
+ *             required: [reason, resume]
  *             properties:
- *               message:
+ *               reason:
  *                 type: string
+ *                 minLength: 50
+ *               acknowledgedGaps:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               improvementPlan:
+ *                 type: string
+ *               resume:
+ *                 type: string
+ *                 description: Id or URL of one of the student's own resumes
  *     responses:
  *       201:
- *         description: Interest recorded
+ *         description: Interest request submitted
  *       400:
- *         description: Already expressed interest
+ *         description: Not allowed (already pending/approved, job closed, resume missing, or can apply directly)
  */
 router.post('/:id/interest', auth, authorize('student'), [
   body('reason').trim().isLength({ min: 50 }).withMessage('Please provide a detailed reason (at least 50 characters)'),
-  body('acknowledgedGaps').isArray(),
+  body('acknowledgedGaps').optional().isArray(),
   body('improvementPlan').optional().trim(),
-  body('resume').optional().trim()
+  body('resume').trim().notEmpty().withMessage('Please select the resume to send with your interest request')
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
+      return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
     }
 
-    const { reason, acknowledgedGaps, improvementPlan, resume } = req.body;
+    const { reason, acknowledgedGaps = [], improvementPlan = '', resume } = req.body;
     const jobId = req.params.id;
 
-    // Get job and student
     const job = await Job.findById(jobId).populate('requiredSkills.skill');
     if (!job) {
       return res.status(404).json({ message: 'Job not found' });
+    }
+    if (!OPEN_JOB_STATUSES.includes(job.status)) {
+      return res.status(400).json({ message: 'This job is not accepting applications' });
+    }
+    if (job.applicationDeadline && new Date() > new Date(job.applicationDeadline)) {
+      return res.status(400).json({ message: 'Application deadline has passed' });
     }
 
     const student = await User.findById(req.userId)
       .populate('studentProfile.skills.skill')
       .populate('campus');
 
-    // Calculate match
+    const chosenResume = interestService.resolveStudentResume(student, resume);
+    if (!chosenResume || !chosenResume.url) {
+      return res.status(400).json({ message: 'The selected resume was not found in your profile. Please pick one of your uploaded resumes.' });
+    }
+
     const settings = await Settings.getSettings();
     const matchDetails = calculateMatch(student, job, { schoolParents: settings.schoolParents });
 
-    // Calculate readiness to see if they meet the readiness requirement
     const studentReadiness = await StudentJobReadiness.findOne({ student: req.userId });
     const readinessRequirement = job.eligibility?.readinessRequirement || 'no';
     let meetsReadiness = true;
     if (readinessRequirement === 'yes') {
-      meetsReadiness = studentReadiness && studentReadiness.readinessPercentage === 100;
+      meetsReadiness = !!studentReadiness && studentReadiness.readinessPercentage === 100;
     } else if (readinessRequirement === 'in_progress') {
-      meetsReadiness = studentReadiness && studentReadiness.readinessPercentage >= 30;
+      meetsReadiness = !!studentReadiness && studentReadiness.readinessPercentage >= 30;
     }
 
-    // Only allow interest requests if they cannot apply directly (i.e. match < 60 OR they don't meet readiness)
+    // Interest is only for students who cannot apply directly
     if (matchDetails.overallPercentage >= 60 && meetsReadiness) {
       return res.status(400).json({
         message: 'You meet the requirements. Please apply directly instead of showing interest.'
       });
     }
 
-    // Check for existing request
-    const existing = await InterestRequest.findOne({
-      student: req.userId,
-      job: jobId
-    });
-
-    if (existing) {
+    const existingRequest = await InterestRequest.findOne({ student: req.userId, job: jobId });
+    if (existingRequest && !interestService.RESUBMITTABLE_STATUSES.includes(existingRequest.status)) {
       return res.status(400).json({
-        message: `You already have a ${existing.status} interest request for this job.`
+        message: existingRequest.status === 'approved'
+          ? 'Your interest request for this job was already approved and your application is submitted.'
+          : 'You already have a pending interest request for this job.'
       });
     }
 
-    // Create interest request
-    const interestRequest = new InterestRequest({
-      student: req.userId,
-      job: jobId,
+    const existingApp = await Application.findOne({ student: req.userId, job: jobId });
+    if (existingApp && !interestService.isReusableApplication(existingApp)) {
+      return res.status(400).json({ message: 'You already have an application for this job' });
+    }
+
+    const now = new Date();
+    const requestFields = {
       matchDetails: {
         overallPercentage: matchDetails.overallPercentage,
         skillMatch: matchDetails.breakdown.skills,
@@ -1981,50 +1945,88 @@ router.post('/:id/interest', auth, authorize('student'), [
       reason,
       acknowledgedGaps,
       improvementPlan,
-      resume
-    });
+      resume: chosenResume.url,
+      resumeSnapshot: chosenResume.snapshot,
+      status: 'pending',
+      submittedAt: now
+    };
 
-    await interestRequest.save();
-
-    // Create an Application record with type 'interest' so the student appears in eligible students list
-    const Application = require('../models/Application');
-    const interestApplication = new Application({
-      student: req.userId,
-      job: jobId,
-      resume: resume || student.studentProfile?.resume,
-      coverLetter: '',
-      customResponses: [],
-      applicationType: 'interest',
-      status: 'interested'
-    });
-    await interestApplication.save();
-    await syncJobAnnouncementsSafely(req.userId, { jobIds: [jobId] });
-
-    // Notify Campus PoC
-    const campusPoCs = await User.find({
-      role: 'campus_poc',
-      isActive: true,
-      $or: [
-        { campus: student.campus?._id },
-        { managedCampuses: student.campus?._id }
-      ]
-    });
-
-    const notifications = campusPoCs.map(poc => ({
-      recipient: poc._id,
-      type: 'interest_request',
-      title: 'New Interest Request',
-      message: `${student.firstName} ${student.lastName} has shown interest in ${job.title} at ${job.company.name} (${matchDetails.overallPercentage}% match)`,
-      link: `/campus-poc/interest-requests/${interestRequest._id}`,
-      relatedEntity: { type: 'interest_request', id: interestRequest._id }
-    }));
-
-    if (notifications.length > 0) {
-      await Notification.insertMany(notifications);
+    // 1) Save the request (new, or a fresh attempt on the old one, keeping the earlier attempt)
+    let interestRequest;
+    let previousState = null;
+    const resubmitted = !!existingRequest;
+    if (existingRequest) {
+      previousState = existingRequest.toObject();
+      existingRequest.previousAttempts.push({
+        reason: existingRequest.reason,
+        improvementPlan: existingRequest.improvementPlan,
+        resume: existingRequest.resume,
+        status: existingRequest.status,
+        rejectionReason: existingRequest.rejectionReason,
+        reviewNotes: existingRequest.reviewNotes,
+        reviewedBy: existingRequest.reviewedBy,
+        reviewedAt: existingRequest.reviewedAt,
+        withdrawnAt: existingRequest.withdrawnAt,
+        submittedAt: existingRequest.submittedAt || existingRequest.createdAt
+      });
+      Object.assign(existingRequest, requestFields, {
+        reviewedBy: undefined,
+        reviewedAt: undefined,
+        reviewNotes: undefined,
+        rejectionReason: undefined,
+        withdrawnAt: undefined,
+        applicationCreated: null
+      });
+      interestRequest = await existingRequest.save();
+    } else {
+      interestRequest = await new InterestRequest({ student: req.userId, job: jobId, ...requestFields }).save();
     }
 
+    // 2) Open the 'interested' application; undo step 1 if this fails so the two never disagree
+    try {
+      if (existingApp) {
+        existingApp.applicationType = 'interest';
+        existingApp.status = 'interested';
+        existingApp.resume = chosenResume.url;
+        existingApp.resumeSnapshot = chosenResume.snapshot;
+        existingApp.feedback = '';
+        existingApp.statusComment = '';
+        existingApp.statusHistory.push({ status: 'interested', changedAt: now, changedBy: req.userId, comment: 'Interest request submitted again' });
+        await existingApp.save();
+      } else {
+        await new Application({
+          student: req.userId,
+          job: jobId,
+          resume: chosenResume.url,
+          resumeSnapshot: chosenResume.snapshot,
+          coverLetter: '',
+          customResponses: [],
+          applicationType: 'interest',
+          status: 'interested',
+          statusHistory: [{ status: 'interested', changedAt: now, changedBy: req.userId, comment: 'Interest request submitted' }]
+        }).save();
+      }
+    } catch (appErr) {
+      console.error('Submit interest: application save failed, undoing request:', appErr.message);
+      if (previousState) {
+        await InterestRequest.replaceOne({ _id: interestRequest._id }, previousState);
+      } else {
+        await InterestRequest.deleteOne({ _id: interestRequest._id });
+      }
+      return res.status(500).json({ message: 'Could not submit your interest request. Please try again.' });
+    }
+
+    await syncJobAnnouncementsSafely(req.userId, { jobIds: [jobId] });
+    await cacheService.invalidateApplicationCache(req.userId);
+    await invalidateCache(['cache:analytics:*']);
+
+    try {
+      await interestService.notifyPocsOfSubmission(interestRequest, student, job, { resubmitted });
+    } catch (notifyErr) {
+      console.error('Submit interest: PoC notification failed:', notifyErr.message);
+    }
     discordService.sendInterestRequestNotification(interestRequest, student, job)
-      .catch((err) => console.error('Interest request Discord notification error:', err));
+      .catch((err) => console.error('Interest request Discord notification error:', err.message));
 
     res.status(201).json({
       message: 'Interest request submitted successfully. Your Campus PoC will review it.',
@@ -2051,8 +2053,7 @@ router.post('/:id/interest', auth, authorize('student'), [
  */
 router.get('/interest-requests/all', auth, authorize('campus_poc', 'coordinator', 'manager'), async (req, res) => {
   try {
-    // Expire any pending interest requests past application deadline
-    await expirePastDeadlineInterestRequests();
+    await interestService.expirePastDeadlineInterestRequests();
 
     const { status, page = 1, limit = 20 } = req.query;
     let allowedStudentsQuery = {};
@@ -2070,11 +2071,8 @@ router.get('/interest-requests/all', auth, authorize('campus_poc', 'coordinator'
       allowedStudentsQuery.student = { $in: campusStudents.map(s => s._id) };
     }
 
-    let query = { ...allowedStudentsQuery };
-
-    if (status) {
-      query.status = status;
-    }
+    const query = { ...allowedStudentsQuery };
+    if (status) query.status = status;
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const total = await InterestRequest.countDocuments(query);
@@ -2083,15 +2081,17 @@ router.get('/interest-requests/all', auth, authorize('campus_poc', 'coordinator'
       .populate('student', 'firstName lastName email studentProfile.currentSchool studentProfile.enrollmentNumber')
       .populate('job', 'title company applicationDeadline application_stage')
       .populate('reviewedBy', 'firstName lastName')
-      .sort({ createdAt: -1 })
+      .populate('previousAttempts.reviewedBy', 'firstName lastName')
+      .sort({ submittedAt: -1, createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
 
-    const counts = {
-      pending: await InterestRequest.countDocuments({ ...allowedStudentsQuery, status: 'pending' }),
-      approved: await InterestRequest.countDocuments({ ...allowedStudentsQuery, status: 'approved' }),
-      rejected: await InterestRequest.countDocuments({ ...allowedStudentsQuery, status: 'rejected' })
-    };
+    const countRows = await InterestRequest.aggregate([
+      { $match: allowedStudentsQuery },
+      { $group: { _id: '$status', n: { $sum: 1 } } }
+    ]);
+    const counts = { pending: 0, approved: 0, rejected: 0, withdrawn: 0 };
+    countRows.forEach(row => { if (row._id in counts) counts[row._id] = row.n; });
 
     res.json({
       requests,
@@ -2106,66 +2106,12 @@ router.get('/interest-requests/all', auth, authorize('campus_poc', 'coordinator'
   }
 });
 
-// Get interest requests for a job (Coordinators/Managers)
-/**
- * @swagger
- * /api/jobs/{id}/interest-requests:
- *   get:
- *     summary: Get interest requests for a specific job
- *     tags: [Jobs]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: id
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: Interest requests for the job
- */
-router.get('/:id/interest-requests', auth, authorize('coordinator', 'manager', 'campus_poc'), async (req, res) => {
-  try {
-    await expirePastDeadlineInterestRequests(req.params.id);
-    const { status } = req.query;
-    let query = { job: req.params.id };
-
-    if (status) {
-      query.status = status;
-    }
-
-    // Campus PoC can only see requests from their campus
-    if (req.user.role === 'campus_poc') {
-      const campusIds = (req.user.managedCampuses || []).map(id => id.toString());
-      if (req.user.campus) campusIds.push(req.user.campus.toString());
-      const uniqueCampusIds = [...new Set(campusIds)];
-
-      const campusStudents = await User.find({
-        role: 'student',
-        campus: { $in: uniqueCampusIds }
-      }).select('_id');
-      query.student = { $in: campusStudents.map(s => s._id) };
-    }
-
-    const requests = await InterestRequest.find(query)
-      .populate('student', 'firstName lastName email studentProfile.currentSchool')
-      .populate('reviewedBy', 'firstName lastName')
-      .sort({ createdAt: -1 });
-
-    res.json(requests);
-  } catch (error) {
-    console.error('Get interest requests error:', error);
-    res.status(500).json({ message: 'Server error' });
-  }
-});
-
 // Review interest request (Campus PoC)
 /**
  * @swagger
  * /api/jobs/interest-requests/{requestId}:
  *   patch:
- *     summary: Approve or reject an interest request
+ *     summary: Approve or reject a pending interest request. A rejection needs a reason.
  *     tags: [Jobs]
  *     security:
  *       - bearerAuth: []
@@ -2185,11 +2131,19 @@ router.get('/:id/interest-requests', auth, authorize('coordinator', 'manager', '
  *               status:
  *                 type: string
  *                 enum: [approved, rejected]
+ *               rejectionReason:
+ *                 type: string
+ *               reviewNotes:
+ *                 type: string
  *     responses:
  *       200:
  *         description: Request updated
+ *       400:
+ *         description: Missing reason or deadline passed
  *       404:
  *         description: Not found
+ *       409:
+ *         description: Request is no longer pending
  */
 router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coordinator', 'manager'), [
   body('status').isIn(['approved', 'rejected']),
@@ -2197,7 +2151,16 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
   body('rejectionReason').optional().trim()
 ], async (req, res) => {
   try {
-    const { status, reviewNotes, rejectionReason } = req.body;
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ message: 'Status must be approved or rejected', errors: errors.array() });
+    }
+
+    const { status, reviewNotes = '', rejectionReason = '' } = req.body;
+    if (status === 'rejected' && !rejectionReason) {
+      return res.status(400).json({ message: 'Please give a reason for rejecting. The student will see it.' });
+    }
+
     const request = await InterestRequest.findById(req.params.requestId)
       .populate('student')
       .populate('job');
@@ -2205,9 +2168,11 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
     if (!request) {
       return res.status(404).json({ message: 'Interest request not found' });
     }
+    if (request.status !== 'pending') {
+      return res.status(409).json({ message: `This request was already ${request.status}. Only pending requests can be reviewed.` });
+    }
 
-    // Check if application deadline has passed
-    const isPastDeadline = request.job && request.job.applicationDeadline && new Date(request.job.applicationDeadline) < new Date();
+    const isPastDeadline = request.job?.applicationDeadline && new Date(request.job.applicationDeadline) < new Date();
     if (isPastDeadline && status === 'approved') {
       return res.status(400).json({
         message: 'Cannot approve interest request: Job application deadline has already passed.'
@@ -2220,82 +2185,98 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
       if (req.user.campus) campusIds.push(req.user.campus.toString());
       const uniqueCampusIds = [...new Set(campusIds)];
 
-      if (!request.student.campus || !uniqueCampusIds.includes(request.student.campus.toString())) {
+      if (!request.student?.campus || !uniqueCampusIds.includes(request.student.campus.toString())) {
         return res.status(403).json({ message: 'Not authorized to review this request' });
       }
     }
 
-    request.status = isPastDeadline ? 'rejected' : status;
-    request.reviewedBy = req.userId;
-    request.reviewedAt = new Date();
-    request.reviewNotes = reviewNotes;
-
-    if (request.status === 'rejected') {
-      request.rejectionReason = isPastDeadline
-        ? (rejectionReason || 'PoC has not approved before deadline')
-        : (rejectionReason || 'Not approved by Campus PoC');
+    // Claim the request atomically so two reviewers cannot both decide it
+    const now = new Date();
+    const decision = {
+      status,
+      reviewedBy: req.userId,
+      reviewedAt: now,
+      reviewNotes,
+      rejectionReason: status === 'rejected' ? rejectionReason : undefined
+    };
+    const claimed = await InterestRequest.findOneAndUpdate(
+      { _id: request._id, status: 'pending' },
+      { $set: decision },
+      { new: true }
+    );
+    if (!claimed) {
+      return res.status(409).json({ message: 'This request was just reviewed by someone else. Please refresh.' });
     }
 
-    // If approved, convert or create a regular application so the student has a proper application journey
-    if (status === 'approved') {
-      try {
-        // Find existing interest application (status should be 'interested')
-        let interestApp = await Application.findOne({
+    let applicationId = null;
+    try {
+      if (status === 'approved') {
+        let app = await Application.findOne({
           student: request.student._id,
           job: request.job._id,
-          applicationType: 'interest'
+          applicationType: 'interest',
+          status: 'interested'
         });
-
-        if (interestApp) {
-          // Convert to regular application
-          interestApp.applicationType = 'regular';
-          interestApp.status = 'applied';
-          if (request.resume) {
-            interestApp.resume = request.resume;
-          }
-          await interestApp.save();
-          request.applicationCreated = interestApp._id;
-        } else {
-          // Create a new regular application on behalf of the student
-          const student = await User.findById(request.student._id);
-          const newApp = new Application({
+        if (!app) {
+          app = new Application({
             student: request.student._id,
             job: request.job._id,
-            resume: request.resume || student.studentProfile?.resume,
             coverLetter: '',
             customResponses: [],
-            applicationType: 'regular',
-            status: 'applied'
+            statusHistory: []
           });
-          await newApp.save();
-          request.applicationCreated = newApp._id;
-          await syncJobAnnouncementsSafely(request.student._id, { jobIds: [request.job._id] });
         }
-      } catch (err) {
-        console.error('Error converting/creating application on interest approval:', err);
+        app.applicationType = 'regular';
+        app.status = 'applied';
+        app.resume = request.resume || app.resume;
+        if (request.resumeSnapshot?.url) app.resumeSnapshot = request.resumeSnapshot;
+        app.statusHistory.push({
+          status: 'applied',
+          changedAt: now,
+          changedBy: req.userId,
+          comment: `Interest request approved by Campus PoC${reviewNotes ? `: ${reviewNotes}` : ''}`
+        });
+        await app.save();
+        applicationId = app._id;
+        await InterestRequest.updateOne({ _id: request._id }, { $set: { applicationCreated: app._id } });
+      } else {
+        await interestService.rejectInterestApplication({
+          studentId: request.student._id,
+          jobId: request.job._id,
+          reason: rejectionReason,
+          changedBy: req.userId,
+          now
+        });
       }
+    } catch (err) {
+      // Put the request back to pending so the PoC can retry, instead of leaving a decision with no application behind it
+      console.error('Review interest request: application update failed, reverting:', err.message);
+      await InterestRequest.updateOne(
+        { _id: request._id },
+        { $set: { status: 'pending' }, $unset: { reviewedBy: 1, reviewedAt: 1, reviewNotes: 1, rejectionReason: 1, applicationCreated: 1 } }
+      );
+      return res.status(500).json({ message: 'Could not update the student\'s application. The request is still pending; please try again.' });
     }
 
-    await request.save();
-
-    // Notify student
-    const notification = new Notification({
-      recipient: request.student._id,
-      type: status === 'approved' ? 'interest_approved' : 'interest_rejected',
-      title: status === 'approved' ? 'Interest Request Approved!' : 'Interest Request Update',
-      message: status === 'approved'
-        ? `Your interest in ${request.job.title} at ${request.job.company.name} has been approved. You can now apply!`
-        : `Your interest in ${request.job.title} at ${request.job.company.name} was not approved. Reason: ${rejectionReason || 'Not specified'}`,
-      link: status === 'approved' && request.applicationCreated ? `/applications/${request.applicationCreated}` : `/student/jobs/${request.job._id}`,
-      relatedEntity: { type: 'interest_request', id: request._id }
-    });
-
-    await notification.save();
+    await syncJobAnnouncementsSafely(request.student._id, { jobIds: [request.job._id] });
+    await cacheService.invalidateApplicationCache(request.student._id);
     await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
 
+    try {
+      if (status === 'approved') {
+        await interestService.notifyStudentApproved(request, request.job, applicationId);
+        await interestService.notifyCoordinatorsOfApproval(request.student, request.job, applicationId);
+      } else {
+        await interestService.notifyStudentRejected(request, request.job, rejectionReason);
+      }
+    } catch (notifyErr) {
+      console.error('Review interest request: notification failed:', notifyErr.message);
+    }
+
+    const updated = await InterestRequest.findById(request._id).populate('reviewedBy', 'firstName lastName');
     res.json({
       message: `Interest request ${status}`,
-      request
+      request: updated
     });
   } catch (error) {
     console.error('Review interest request error:', error);
@@ -3016,19 +2997,19 @@ router.post('/:id/export', auth, authorize('coordinator', 'manager'), async (req
         return 'Pending';
       }
 
+      if (interestRequest.status === 'withdrawn') {
+        return 'Withdrawn by student';
+      }
+
       if (interestRequest.status === 'rejected') {
         // Distinguish between manual PoC rejection and deadline-based rejection
         // Manual rejection has reviewedBy set
         // Deadline rejection has specific rejectionReason and no reviewedBy
         if (interestRequest.reviewedBy) {
-          return 'Rejected by PoC';
+          return `Rejected by PoC${interestRequest.rejectionReason ? `: ${interestRequest.rejectionReason}` : ''}`;
         }
-        // Check for deadline rejection by examining the rejection reason
-        if (interestRequest.rejectionReason?.includes('PoC has not approved before deadline')) {
-          return 'Rejected due to Deadline';
-        }
-        // Fallback: if no reviewedBy but generic reason, assume deadline
-        return 'Rejected due to Deadline';
+        // No reviewer means it closed automatically at the deadline
+        return 'Not approved by PoC (deadline passed)';
       }
 
       return 'Standard Application';
@@ -3135,7 +3116,7 @@ router.post('/:id/export', auth, authorize('coordinator', 'manager'), async (req
       // 6. Application Info & Rest
       jobTitle: (app) => app.job?.title || '',
       company: (app) => app.job?.company?.name || '',
-      status: (app) => app.status || '',
+      status: (app) => interestService.describeApplicationStatus(app),
       appliedDate: (app) => formatDisplayDate(app.createdAt),
       currentRound: (app) => app.currentRound || 0,
       feedback: (app) => app.feedback || '',

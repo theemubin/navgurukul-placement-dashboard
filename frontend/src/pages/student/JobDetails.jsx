@@ -239,7 +239,9 @@ const JobDetails = () => {
   const checkIfApplied = async () => {
     try {
       const response = await applicationAPI.getApplications({ job: id, limit: 1 });
-      setHasApplied(response.data.applications.length > 0);
+      const app = response.data.applications?.[0];
+      // An interest application is shown through the interest request state, and a withdrawn one can be applied again
+      setHasApplied(!!app && app.applicationType !== 'interest' && app.status !== 'withdrawn');
     } catch (error) {
       console.error('Error checking application status:', error);
     }
@@ -292,19 +294,6 @@ const JobDetails = () => {
     }
   };
 
-  const handleInterestExpression = async () => {
-    setApplying(true);
-    try {
-      await applicationAPI.apply(id, '', [], 'interest');
-      toast.success('Interest expressed successfully!');
-      setHasApplied(true);
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Error submitting interest');
-    } finally {
-      setApplying(false);
-    }
-  };
-
   const handleSubmitInterest = async () => {
     if (!selectedResume) {
       toast.error('Please upload or select a resume first');
@@ -337,7 +326,11 @@ const JobDetails = () => {
         resume: selectedResume
       });
       toast.success('Interest request submitted! Your Campus PoC will review it.');
-      setInterestRequest({ status: 'pending', createdAt: new Date() });
+      setInterestRequest({
+        status: 'pending',
+        createdAt: new Date(),
+        attempts: response.data?.interestRequest?.previousAttempts?.length + 1 || 1
+      });
       setShowInterestModal(false);
     } catch (error) {
       toast.error(error.response?.data?.message || 'Error submitting interest request');
@@ -602,12 +595,26 @@ const JobDetails = () => {
                   <Clock className="w-5 h-5" />
                   <span className="font-bold">Interest request pending approval</span>
                 </div>
-              ) : interestRequest?.status === 'rejected' ? (
-                <div className="flex items-center gap-2 text-red-600 bg-red-50 px-4 py-2 rounded-xl border border-red-100">
-                  <XCircle className="w-5 h-5" />
-                  <span className="font-bold">Interest request not approved</span>
-                </div>
               ) : (
+                <div className="flex flex-col items-end gap-3">
+                  {interestRequest?.status === 'rejected' && (
+                    <div className="max-w-xl text-sm text-red-700 bg-red-50 px-4 py-2.5 rounded-xl border border-red-100">
+                      <div className="flex items-center gap-2 font-bold">
+                        <XCircle className="w-4 h-4" /> Your interest request was not approved
+                      </div>
+                      {interestRequest.rejectionReason && (
+                        <p className="mt-1 text-xs"><span className="font-semibold">Reason:</span> {interestRequest.rejectionReason}</p>
+                      )}
+                      {interestRequest.canResubmit && (
+                        <p className="mt-1 text-xs text-red-600">You can work on the gaps and submit again with an updated reason.</p>
+                      )}
+                    </div>
+                  )}
+                  {interestRequest?.status === 'withdrawn' && (
+                    <div className="max-w-xl text-sm text-gray-600 bg-gray-50 px-4 py-2.5 rounded-xl border border-gray-200 font-medium">
+                      You withdrew your interest request for this job. You can submit it again while applications are open.
+                    </div>
+                  )}
                 <div className="flex gap-3">
                   {(() => {
                     const studentPct = readiness?.readinessPercentage || 0;
@@ -677,12 +684,13 @@ const JobDetails = () => {
                             className="btn bg-orange-500 hover:bg-orange-600 text-white flex items-center gap-2 shadow-lg shadow-orange-100"
                           >
                             <Heart className="w-4 h-4" />
-                            {applying ? 'Submitting...' : 'Show Interest'}
+                            {applying ? 'Submitting...' : (['rejected', 'withdrawn'].includes(interestRequest?.status) ? 'Show Interest Again' : 'Show Interest')}
                           </button>
                         </div>
                       );
                     }
                   })()}
+                </div>
                 </div>
               )}
             </>

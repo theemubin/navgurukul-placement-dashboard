@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import { Building, Briefcase, CalendarDays, ChevronRight, GraduationCap } from 'lucide-react';
 import KanbanBoard from './KanbanBoard';
+import { getApplicationStatusInfo, STATUS_TONE_CLASSES } from '../../utils/applicationStatus';
 
 const STAGES = [
   { id: 'applied', label: 'Applied', color: 'blue' },
-  { id: 'interested', label: 'Interested', color: 'pink' },
+  { id: 'interested', label: 'Interest Pending', color: 'pink' },
   { id: 'shortlisted', label: 'Shortlisted', color: 'purple' },
   { id: 'in_progress', label: 'In Process', color: 'yellow' },
   { id: 'selected', label: 'Selected', color: 'green' },
@@ -63,9 +64,14 @@ const ApplicationCard = ({ application, onViewDetails, onWithdraw, formatDate })
 
       <div className="mt-3 space-y-2 border-t border-gray-100 pt-2.5 text-xs text-gray-500">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-gray-100 px-2 py-0.5 font-semibold capitalize text-gray-600">
-            {formatStatus(application.status)}
-          </span>
+          {(() => {
+            const info = getApplicationStatusInfo(application);
+            return (
+              <span className={`rounded-full px-2 py-0.5 font-semibold ${info.tone === 'default' ? 'capitalize bg-gray-100 text-gray-600' : STATUS_TONE_CLASSES[info.tone]}`}>
+                {info.label}
+              </span>
+            );
+          })()}
           <span className="flex items-center gap-1.5">
             <CalendarDays size={13} className="shrink-0 text-gray-400" />
             Applied {formatDate(application.createdAt)}

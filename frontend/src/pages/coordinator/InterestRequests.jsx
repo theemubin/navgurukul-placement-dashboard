@@ -15,10 +15,12 @@ import {
 } from '@heroicons/react/24/outline';
 
 import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
+import { SelectedResumeLink, AttemptBadge, PreviousAttempts } from '../../components/common/InterestRequestExtras';
 const STATUS_OPTIONS = [
     { value: 'pending', label: 'Pending', color: 'bg-yellow-100 text-yellow-800' },
     { value: 'approved', label: 'Approved', color: 'bg-green-100 text-green-800' },
-    { value: 'rejected', label: 'Rejected', color: 'bg-red-100 text-red-800' }
+    { value: 'rejected', label: 'Rejected', color: 'bg-red-100 text-red-800' },
+    { value: 'withdrawn', label: 'Withdrawn', color: 'bg-gray-100 text-gray-700' }
 ];
 
 function CoordinatorInterestRequests() {
@@ -29,7 +31,7 @@ function CoordinatorInterestRequests() {
     const [searchTerm, setSearchTerm] = useState('');
     const [detailModal, setDetailModal] = useState({ open: false, request: null });
     const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
-    const [statusCounts, setStatusCounts] = useState({ pending: 0, approved: 0, rejected: 0 });
+    const [statusCounts, setStatusCounts] = useState({ pending: 0, approved: 0, rejected: 0, withdrawn: 0 });
 
     useEffect(() => {
         fetchRequests();
@@ -206,7 +208,7 @@ function CoordinatorInterestRequests() {
             )}
 
             {/* Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <Card className="p-4">
                     <div className="flex items-center gap-3">
                         <div className="p-2 bg-yellow-100 rounded-lg">
@@ -242,6 +244,19 @@ function CoordinatorInterestRequests() {
                             <p className="text-sm text-gray-600">Rejected</p>
                             <p className="text-2xl font-bold text-red-600">
                                 {statusCounts.rejected}
+                            </p>
+                        </div>
+                    </div>
+                </Card>
+                <Card className="p-4">
+                    <div className="flex items-center gap-3">
+                        <div className="p-2 bg-gray-100 rounded-lg">
+                            <ClockIcon className="w-6 h-6 text-gray-600" />
+                        </div>
+                        <div>
+                            <p className="text-sm text-gray-600">Withdrawn</p>
+                            <p className="text-2xl font-bold text-gray-600">
+                                {statusCounts.withdrawn}
                             </p>
                         </div>
                     </div>
@@ -340,6 +355,7 @@ function CoordinatorInterestRequests() {
                                 <div className="flex flex-col items-end gap-3">
                                     <div className="flex items-center gap-2">
                                         {getStatusBadge(request.status)}
+                                        <AttemptBadge request={request} />
                                         <span className="text-xs text-gray-500">
                                             {formatDisplayDate(request.createdAt)}
                                         </span>
@@ -444,6 +460,12 @@ function CoordinatorInterestRequests() {
                             </div>
                         </div>
 
+                        {/* Selected Resume */}
+                        <div>
+                          <h4 className="font-semibold text-gray-900 mb-2">Resume Sent</h4>
+                          <SelectedResumeLink request={detailModal.request} />
+                        </div>
+
                         {/* Student's Reason */}
                         <div>
                             <h4 className="font-semibold text-gray-900 mb-2">Student's Reason</h4>
@@ -474,13 +496,18 @@ function CoordinatorInterestRequests() {
                             </div>
                         )}
 
+                        <PreviousAttempts request={detailModal.request} />
+
                         {/* Review Info */}
                         {detailModal.request.status !== 'pending' && (
                             <div>
                                 <h4 className="font-semibold text-gray-900 mb-2">Review Information</h4>
-                                <div className={`p-4 rounded-lg ${detailModal.request.status === 'approved' ? 'bg-green-50' : 'bg-red-50'
+                                <div className={`p-4 rounded-lg ${detailModal.request.status === 'approved' ? 'bg-green-50' : detailModal.request.status === 'withdrawn' ? 'bg-gray-50' : 'bg-red-50'
                                     }`}>
                                     <p><strong>Status:</strong> {detailModal.request.status}</p>
+                                    {detailModal.request.withdrawnAt && (
+                                      <p><strong>Withdrawn by student on:</strong> {formatDisplayDateTime(detailModal.request.withdrawnAt)}</p>
+                                    )}
                                     {detailModal.request.reviewedBy && (
                                         <p><strong>Reviewed By:</strong> {detailModal.request.reviewedBy.firstName} {detailModal.request.reviewedBy.lastName}</p>
                                     )}

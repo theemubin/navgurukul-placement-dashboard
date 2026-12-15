@@ -398,7 +398,7 @@ const Applications = () => {
                   <p className="text-sm text-gray-500">{app.student?.email}</p>
                 </div>
               </div>
-              <StatusBadge status={app.status} />
+              <StatusBadge status={app.status} application={app} />
             </div>
 
             <div className="grid grid-cols-2 gap-4 py-3 border-y border-gray-50">
@@ -544,7 +544,7 @@ const Applications = () => {
                       {getDaysPassed(app.createdAt)}d
                     </span>
                   </td>
-                  <td className="px-4 py-3"><StatusBadge status={app.status} /></td>
+                  <td className="px-4 py-3"><StatusBadge status={app.status} application={app} /></td>
                   <td className="px-4 py-3 text-sm text-gray-600">{app.currentRound !== undefined ? `Round ${app.currentRound + 1}` : '-'}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
@@ -1022,7 +1022,7 @@ const Applications = () => {
               <h3 className="font-semibold text-gray-900 mb-3">Current Status</h3>
               <div className="flex items-center gap-3">
                 {getStatusIcon(selectedApplication.status)}
-                <StatusBadge status={selectedApplication.status} />
+                <StatusBadge status={selectedApplication.status} application={selectedApplication} />
                 <span className="text-sm text-gray-500">
                   Applied on {formatDisplayDate(selectedApplication.createdAt)}
                 </span>
