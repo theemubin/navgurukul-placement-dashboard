@@ -15,6 +15,7 @@
     "test:dates": "node tests/date_format.test.js",
     "test:interest": "node tests/interest_flow.test.js",
     "test:push": "node tests/push_notifications.test.js",
+    "test:mobile-auth": "node tests/mobile_auth.test.js",
     "migrate:skill-ids": "node scripts/migrate_skill_ids.js",
     "migrate:skill-ids:dry": "node scripts/migrate_skill_ids.js --dry-run",
     "migrate:skills:normalized": "node scripts/backfill_normalized_skill_name.js"
@@ -35,6 +36,7 @@
     "express-session": "^1.18.2",
     "express-validator": "^7.0.1",
     "firebase-admin": "^13.10.0",
+    "google-auth-library": "^9.15.1",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.0.3",
     "multer": "^1.4.5-lts.1",

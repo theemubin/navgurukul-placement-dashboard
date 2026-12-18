@@ -238,6 +238,149 @@ router.get('/google/callback', (req, res, next) => {
   })(req, res, next);
 });
 
+// ---------- Student Android app ----------
+
+// Web OAuth client ID(s) the app's Google ID tokens may be issued for.
+// The app asks Google for a token for the website's client (GOOGLE_CLIENT_ID);
+// GOOGLE_MOBILE_AUDIENCES can list extra client IDs (comma-separated).
+const mobileGoogleAudiences = () => [
+  process.env.GOOGLE_CLIENT_ID,
+  ...(process.env.GOOGLE_MOBILE_AUDIENCES || '').split(',')
+].map((id) => (id || '').trim()).filter(Boolean);
+
+let googleTokenClient = null;
+const getGoogleTokenClient = () => {
+  if (!googleTokenClient) {
+    const { OAuth2Client } = require('google-auth-library');
+    googleTokenClient = new OAuth2Client();
+  }
+  return googleTokenClient;
+};
+// For tests: replace Google ID-token verification.
+router._setGoogleTokenVerifierForTests = (verifier) => {
+  googleTokenClient = verifier ? { verifyIdToken: verifier } : null;
+};
+
+/**
+ * @swagger
+ * /api/auth/mobile/config:
+ *   get:
+ *     summary: Settings for the student Android app (sign-in client ID, latest app version)
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: App configuration
+ */
+router.get('/mobile/config', (req, res) => {
+  res.json({
+    googleClientId: process.env.GOOGLE_CLIENT_ID || null,
+    dashboardUrl: getFrontendBase(),
+    latestVersion: process.env.MOBILE_APP_LATEST_VERSION || null,
+    minVersion: process.env.MOBILE_APP_MIN_VERSION || null,
+    downloadUrl: process.env.MOBILE_APP_DOWNLOAD_URL || null
+  });
+});
+
+/**
+ * @swagger
+ * /api/auth/google/mobile:
+ *   post:
+ *     summary: Sign in from the Android app with a Google ID token
+ *     description: >
+ *       The app signs in with Google on the phone and sends the ID token here.
+ *       Same account rules as the website (only @navgurukul.org for new users).
+ *     tags: [Auth]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [idToken]
+ *             properties:
+ *               idToken: { type: string }
+ *     responses:
+ *       200:
+ *         description: JWT token and user info
+ *       401:
+ *         description: Invalid Google token
+ *       403:
+ *         description: Account not allowed or not active
+ */
+router.post('/google/mobile', async (req, res) => {
+  try {
+    const { idToken } = req.body || {};
+    if (typeof idToken !== 'string' || !idToken || idToken.length > 8192) {
+      return res.status(400).json({ message: 'Google ID token is required' });
+    }
+    const audience = mobileGoogleAudiences();
+    if (!audience.length) {
+      return res.status(503).json({ message: 'Google sign-in is not configured on the server.' });
+    }
+
+    let payload;
+    try {
+      const ticket = await getGoogleTokenClient().verifyIdToken({ idToken, audience });
+      payload = ticket.getPayload();
+    } catch (verifyError) {
+      console.warn('Mobile Google sign-in: token verification failed:', verifyError.message);
+      return res.status(401).json({ message: 'Google sign-in failed. Please try again.' });
+    }
+
+    if (!payload?.email || payload.email_verified === false) {
+      return res.status(401).json({ message: 'Your Google account email is not verified.' });
+    }
+
+    const profile = {
+      id: payload.sub,
+      emails: [{ value: payload.email }],
+      displayName: payload.name || '',
+      name: { givenName: payload.given_name, familyName: payload.family_name },
+      photos: payload.picture ? [{ value: payload.picture }] : []
+    };
+    const { resolveGoogleUser } = require('../config/passport');
+    const { user, info } = await resolveGoogleUser(profile);
+
+    if (!user) {
+      return res.status(403).json({
+        code: 'domain_not_allowed',
+        message: info?.message || 'This Google account is not allowed.'
+      });
+    }
+    if (!user.isActive) {
+      return res.status(403).json({
+        code: 'pending_approval',
+        message: 'Your account is waiting for approval. Please check back later.'
+      });
+    }
+
+    const token = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: '30d' }
+    );
+
+    if (user.role === 'student') {
+      gharApiService.syncStudentData(user.email).catch(err => console.error('Background Ghar sync error (mobile):', err.message));
+    }
+
+    return res.json({
+      token,
+      user: {
+        id: user._id,
+        email: user.email,
+        role: user.role,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        avatar: user.avatar
+      }
+    });
+  } catch (error) {
+    console.error('Mobile Google sign-in error:', error);
+    return res.status(500).json({ message: 'Server error during sign-in' });
+  }
+});
+
 // Logout (clear cookie)
 /**
  * @swagger
