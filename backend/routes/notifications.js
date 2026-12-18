@@ -10,6 +10,7 @@ const { auth, authorize } = require('../middleware/auth');
 const User = require('../models/User');
 const Job = require('../models/Job');
 const AnnouncementRead = require('../models/AnnouncementRead');
+const pushService = require('../services/pushService');
 
 // Excludes announcements whose job is closed or filled (used by the dashboard feeds).
 const finishedJobIdsAmong = async (jobIds) => (jobIds.length
@@ -411,6 +412,111 @@ router.delete('/clear/read', auth, async (req, res) => {
     res.json({ message: 'Read notifications cleared' });
   } catch (error) {
     console.error('Clear notifications error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// ---------- Phone push (student Android app) ----------
+
+/**
+ * @swagger
+ * /api/notifications/register-device:
+ *   post:
+ *     summary: Register this phone for push notifications
+ *     description: Called by the Android app after login and whenever Firebase gives it a new token.
+ *     tags: [Notifications]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [token]
+ *             properties:
+ *               token: { type: string, description: Firebase Cloud Messaging device token }
+ *               platform: { type: string, enum: [android, ios, web] }
+ *               appVersion: { type: string }
+ *     responses:
+ *       200:
+ *         description: Device registered
+ */
+router.post('/register-device', auth, async (req, res) => {
+  try {
+    const { token, platform, appVersion } = req.body || {};
+    if (!pushService.validateToken(token)) {
+      return res.status(400).json({ message: 'A valid device token is required' });
+    }
+    const cleanPlatform = ['android', 'ios', 'web'].includes(platform) ? platform : 'android';
+    const cleanVersion = typeof appVersion === 'string' ? appVersion.slice(0, 32) : undefined;
+
+    await pushService.registerDevice(req.userId, token, { platform: cleanPlatform, appVersion: cleanVersion });
+    res.json({ message: 'Device registered', pushEnabled: pushService.isEnabled() });
+  } catch (error) {
+    console.error('Register device error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+/**
+ * @swagger
+ * /api/notifications/unregister-device:
+ *   post:
+ *     summary: Stop push notifications to this phone (call on logout)
+ *     tags: [Notifications]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [token]
+ *             properties:
+ *               token: { type: string }
+ *     responses:
+ *       200:
+ *         description: Device removed
+ */
+router.post('/unregister-device', auth, async (req, res) => {
+  try {
+    const { token } = req.body || {};
+    if (!pushService.validateToken(token)) {
+      return res.status(400).json({ message: 'A valid device token is required' });
+    }
+    await pushService.unregisterDevice(req.userId, token);
+    res.json({ message: 'Device removed' });
+  } catch (error) {
+    console.error('Unregister device error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+/**
+ * @swagger
+ * /api/notifications/test-push:
+ *   post:
+ *     summary: Send a test push to your own registered phones
+ *     tags: [Notifications]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Result of the test send
+ *       503:
+ *         description: Push notifications are not configured on the server
+ */
+router.post('/test-push', auth, async (req, res) => {
+  try {
+    if (!pushService.isEnabled()) {
+      return res.status(503).json({ message: 'Push notifications are not configured on the server' });
+    }
+    const result = await pushService.sendTestPush(req.userId);
+    res.json(result);
+  } catch (error) {
+    console.error('Test push error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });

@@ -31,3 +31,8 @@ backend/uploads/documents/*
 !backend/uploads/resumes/.gitkeep
 !backend/uploads/documents/.gitkeep
 .agent/
+
+# Firebase / Google service-account keys (never commit)
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccount*.json

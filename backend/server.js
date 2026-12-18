@@ -203,6 +203,7 @@ app.get('/api/health', async (req, res) => {
       latency: dbLatency ? dbLatency + ' ms' : null
     },
     redis: redisInfo,
+    push: { enabled: require('./services/pushService').isEnabled() },
     responseTime: (Date.now() - startTime) + ' ms'
   });
 });
@@ -266,6 +267,8 @@ mongoose.connect(process.env.MONGODB_URI)
     discordService.initialize();
     startInterestRequestScheduler();
     startLongTermStudentCycleScheduler();
+    // Logs whether phone push notifications are on (needs Firebase credentials)
+    require('./services/pushService').isEnabled();
   })
   .catch(err => {
     console.error('MongoDB Connection Error:', err);

@@ -105,4 +105,24 @@ notificationSchema.index({ recipient: 1, type: 1, createdAt: -1 });
 // Lets late applicants receive earlier announcements for a job.
 notificationSchema.index({ type: 1, 'relatedEntity.id': 1, createdAt: 1 });
 
+// Phone push: every new notification is also sent to the recipient's registered phones.
+// Covers Notification.create, new Notification().save() and Notification.insertMany.
+// Runs after the write, in the background; a push failure never affects the request.
+notificationSchema.pre('save', function (next) {
+  this.$locals.wasNew = this.isNew;
+  next();
+});
+
+notificationSchema.post('save', function (doc) {
+  if (doc.$locals?.wasNew) {
+    require('../services/pushService').schedulePush([doc]);
+  }
+});
+
+notificationSchema.post('insertMany', function (docs) {
+  if (Array.isArray(docs) && docs.length) {
+    require('../services/pushService').schedulePush(docs);
+  }
+});
+
 module.exports = mongoose.model('Notification', notificationSchema);

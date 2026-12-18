@@ -17,6 +17,8 @@ services:
         generateValue: true
       - key: MONGODB_URI
         sync: false  # You'll set this manually from MongoDB Atlas
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false  # Firebase service-account JSON for phone push (optional; push is off without it)
       - key: PORT
         value: 10000
 
