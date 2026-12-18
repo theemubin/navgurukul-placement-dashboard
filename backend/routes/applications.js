@@ -668,7 +668,8 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
     const application = await Application.findById(req.params.id)
       .populate('job', 'title company.name')
       // Returned in the response: never load password / aiApiKeys here.
-      .populate('student', 'firstName lastName email campus');
+      // discord.userId is needed by discordService.sendApplicationUpdate to mention the student.
+      .populate('student', 'firstName lastName email campus discord.userId');
 
     if (!application) {
       return res.status(404).json({ message: 'Application not found' });

@@ -75,7 +75,8 @@ const findLeaks = (body) => {
     email: 'student@test.local', role: 'student', firstName: 'Sam', lastName: 'Student', campus: campus._id,
     aiApiKeys: [{ key: 'sk-secret-test-key', label: 'mine' }],
     exportPresets: [{ name: 'preset' }],
-    studentProfile: { profileStatus: 'approved', currentSchool: 'School of Programming' }
+    studentProfile: { profileStatus: 'approved', currentSchool: 'School of Programming' },
+    discord: { userId: '123456789012345678' }
   });
 
   const stored = await User.findById(student._id).select('password').lean();
@@ -132,6 +133,8 @@ const findLeaks = (body) => {
   section('PUT /api/applications/:id/status');
   res = await request(app).put(`/api/applications/${application._id}/status`).set(as(coordinator)).send({ status: 'shortlisted' });
   expectClean('status update', res);
+  check('status update: still loads discord.userId for the Discord mention',
+    res.body.application?.student?.discord?.userId === '123456789012345678', JSON.stringify(res.body.application?.student));
   check('status update: status saved', res.body.application?.status === 'shortlisted', JSON.stringify(res.body).slice(0, 200));
 
   await mongoose.disconnect();
