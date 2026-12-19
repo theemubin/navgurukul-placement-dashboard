@@ -375,6 +375,8 @@ export const applicationAPI = {
     return afterApplicationChange(api.put(`/applications/${id}/status`, body));
   },
   updateRound: (id, roundData) => afterApplicationChange(api.put(`/applications/${id}/rounds`, roundData)),
+  getMissingReasons: () => api.get('/applications/missing-reasons'),
+  saveMissingReasons: (reasons) => afterApplicationChange(api.put('/applications/missing-reasons', { reasons })),
   addRecommendation: (id, reason) => api.put(`/applications/${id}/recommend`, { reason }),
   withdraw: (id) => afterApplicationChange(api.put(`/applications/${id}/withdraw`)),
   exportCSV: (params) => api.get('/applications/export/csv', { params, responseType: 'blob' }),

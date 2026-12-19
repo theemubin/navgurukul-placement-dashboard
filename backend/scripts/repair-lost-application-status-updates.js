@@ -13,8 +13,9 @@
  * (an older notification) is left alone.
  *
  * What can't be restored: the coordinator's note (it was not in the notification) and who made the
- * change. Restored entries have an empty comment, so rejected applications restored here have no
- * rejection reason; the report counts them so coordinators can add reasons.
+ * change. Restored entries have an empty comment, so a rejection restored here has no reason. Those
+ * applications are flagged needsRejectionReason, and coordinators are asked for the reason, job by
+ * job and company by company, in a pop-up on their dashboard.
  *
  * Side effects of "selected" (job placement count, student marked Placed, post-placement record)
  * were saved at the time, so they are not repeated.
@@ -96,6 +97,7 @@ const run = async () => {
     application.statusHistory = application.statusHistory || [];
     lost.forEach((change) => application.statusHistory.push({ status: change.status, changedAt: change.at, comment: '' }));
     application.status = finalStatus;
+    if (needsReason) application.needsRejectionReason = true;
     await application.save();
     summary.restored++;
   }
@@ -107,7 +109,7 @@ const run = async () => {
   console.log(`  replaced by a later saved change:    ${summary.superseded}`);
   console.log(`  application no longer exists:        ${summary.missing}`);
   console.log(`  to restore:                          ${summary.toRestore}${Object.keys(byStatus).length ? ` (${Object.entries(byStatus).map(([s, n]) => `${s}: ${n}`).join(', ')})` : ''}`);
-  if (summary.rejectedWithoutReason) console.log(`  of which rejected with no reason:    ${summary.rejectedWithoutReason} (coordinators should add one)`);
+  if (summary.rejectedWithoutReason) console.log(`  of which rejected with no reason:    ${summary.rejectedWithoutReason} (coordinators will be asked for it)`);
   if (apply) console.log(`  restored:                            ${summary.restored}`);
   await mongoose.disconnect();
 };
