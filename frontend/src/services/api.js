@@ -470,6 +470,12 @@ export const notificationAPI = {
   clearRead: () => api.delete('/notifications/clear/read')
 };
 
+// "What's new" updates (backend/announcements), one card per role
+export const whatsNewAPI = {
+  list: () => api.get('/whats-new'),
+  markSeen: (id) => api.post(`/whats-new/${encodeURIComponent(id)}/seen`)
+};
+
 // Stats APIs
 const cachedDashboardGetter = createCachedGetter((options = {}) => api.get('/stats/dashboard', { params: options.params }), { ttl: 5 * 60 * 1000 });
 const cachedCampusPocStatsGetter = createCachedGetter(({ status, refresh } = {}) => api.get('/stats/campus-poc', { params: { status, refresh } }), { ttl: 5 * 60 * 1000 });

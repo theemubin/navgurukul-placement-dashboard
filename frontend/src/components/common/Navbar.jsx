@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { notificationAPI } from '../../services/api';
-import { Menu, Bell, LogOut, ChevronDown, User, MessageCircle, Heart, ShieldCheck } from 'lucide-react';
+import { Menu, Bell, LogOut, ChevronDown, User, MessageCircle, Heart, ShieldCheck, Sparkles } from 'lucide-react';
+import { useWhatsNew } from '../../context/WhatsNewContext';
 import { getNotificationUrl } from '../../utils/notificationUtils';
 import RoleRequestModal from './RoleRequestModal';
 import SystemStatusDot from './SystemStatusDot';
@@ -10,6 +11,7 @@ import SystemStatusDot from './SystemStatusDot';
 import { formatDisplayDate } from '../../utils/dateFormat';
 const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
   const { user, logout } = useAuth();
+  const { unseenCount: whatsNewCount } = useWhatsNew();
   const navigate = useNavigate();
   const [showDropdown, setShowDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -139,6 +141,19 @@ const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
               <Heart className="w-6 h-6 text-gray-700" />
             </Link>
           )}
+
+          {/* What's new */}
+          <Link
+            to={`${getBasePath()}/whats-new`}
+            className="relative p-2 rounded-xl hover:bg-gray-100 transition-colors"
+            title="What's new"
+            aria-label={whatsNewCount > 0 ? `What's new (${whatsNewCount} new)` : "What's new"}
+          >
+            <Sparkles className="w-6 h-6 text-gray-700" />
+            {whatsNewCount > 0 && (
+              <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-primary-600 rounded-full border-2 border-white"></span>
+            )}
+          </Link>
 
           {/* Notifications */}
           <div className="relative" ref={notifRef}>

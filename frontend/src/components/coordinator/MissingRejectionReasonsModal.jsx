@@ -18,13 +18,14 @@ const isSnoozed = () => {
  * changes on the Applications page weren't saved (restored later by a repair script).
  * Renders nothing when there is nothing to fill in.
  */
-const MissingRejectionReasonsModal = () => {
+const MissingRejectionReasonsModal = ({ onStatusChange }) => {
   const [companies, setCompanies] = useState([]);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [reasons, setReasons] = useState({}); // applicationId -> text
   const [jobReasons, setJobReasons] = useState({}); // jobId -> text for "use for everyone"
   const [saving, setSaving] = useState(false);
+  const [checked, setChecked] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -40,9 +41,17 @@ const MissingRejectionReasonsModal = () => {
   }, []);
 
   useEffect(() => {
-    if (isSnoozed()) return;
-    load().then((list) => { if (list.length) setOpen(true); });
+    if (isSnoozed()) { setChecked(true); return; }
+    load().then((list) => {
+      if (list.length) setOpen(true);
+      setChecked(true);
+    });
   }, [load]);
+
+  // Lets other pop-ups (What's new) wait until this one is done.
+  useEffect(() => {
+    onStatusChange?.(!checked ? 'checking' : open ? 'open' : 'closed');
+  }, [checked, open, onStatusChange]);
 
   const total = useMemo(() => companies.reduce((sum, company) => sum + company.count, 0), [companies]);
   const company = companies[index];

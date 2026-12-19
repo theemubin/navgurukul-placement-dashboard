@@ -46,6 +46,7 @@ const atsRoutes = require('./routes/ats');
 const postPlacementRoutes = require('./routes/postPlacements');
 const dailyTrackerRoutes = require('./routes/dailyTrackers');
 const dailyTrackerMonitoringRoutes = require('./routes/dailyTrackerMonitoring');
+const whatsNewRoutes = require('./routes/whatsNew');
 
 const swaggerUi = require('swagger-ui-express');
 const swaggerSpecs = require('./config/swagger');
@@ -152,6 +153,7 @@ app.use('/api/ats', atsRoutes);
 app.use('/api/post-placements', postPlacementRoutes);
 app.use('/api/daily-trackers', dailyTrackerRoutes);
 app.use('/api/daily-tracker-monitoring', dailyTrackerMonitoringRoutes);
+app.use('/api/whats-new', whatsNewRoutes);
 
 // Redirect root to frontend
 app.get('/', (req, res) => {

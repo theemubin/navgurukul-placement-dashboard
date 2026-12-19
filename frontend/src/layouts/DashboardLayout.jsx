@@ -4,13 +4,18 @@ import Sidebar from '../components/common/Sidebar';
 import Navbar from '../components/common/Navbar';
 import BottomNav from '../components/common/BottomNav';
 import MissingRejectionReasonsModal from '../components/coordinator/MissingRejectionReasonsModal';
+import WhatsNewModal from '../components/common/WhatsNewModal';
 import { useAuth } from '../context/AuthContext';
+import { WhatsNewProvider } from '../context/WhatsNewContext';
 
 const DashboardLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
   const [forumUnreadCount, setForumUnreadCount] = useState(0);
   const { user } = useAuth();
+  const isStaffReviewer = ['coordinator', 'manager'].includes(user?.role);
+  // What's new waits until the rejection-reasons pop-up (staff only) has checked and closed.
+  const [reasonsStatus, setReasonsStatus] = useState('checking');
 
   // Update isMobile on resize to be defensive against missing responsive classes
   useEffect(() => {
@@ -20,6 +25,7 @@ const DashboardLayout = () => {
   }, []);
 
   return (
+    <WhatsNewProvider>
     <div className="min-h-screen bg-gray-100">
       {/* Mobile sidebar overlay - render only on small screens to avoid blocking UI */}
       {sidebarOpen && isMobile && (
@@ -52,8 +58,12 @@ const DashboardLayout = () => {
       <BottomNav />
 
       {/* Staff: add rejection reasons lost by the old Applications-page bug */}
-      {['coordinator', 'manager'].includes(user?.role) && <MissingRejectionReasonsModal />}
+      {isStaffReviewer && <MissingRejectionReasonsModal onStatusChange={setReasonsStatus} />}
+
+      {/* New features, written for each role (backend/announcements) */}
+      <WhatsNewModal blocked={isStaffReviewer && reasonsStatus !== 'closed'} />
     </div>
+    </WhatsNewProvider>
   );
 };
 
