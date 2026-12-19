@@ -15,6 +15,7 @@ import { useAuth } from '../../context/AuthContext';
 import CampusJobAnnouncements from './CampusJobAnnouncements';
 
 import { formatDisplayDate } from '../../utils/dateFormat';
+import { isFinishedJobStatus, jobStatusLabel } from '../../utils/jobStatus';
 const JOB_TYPE_OPTIONS = [
   { id: 'full_time', label: 'Full Time' },
   { id: 'internship', label: 'Internships' },
@@ -440,7 +441,7 @@ const POCDashboard = () => {
       let status = 'closed';
       if (sortedJobs.some(j => !isPast(new Date(j.applicationDeadline)) && (j.status === 'active' || j.status === 'application_stage'))) {
         status = 'open';
-      } else if (sortedJobs.some(j => (j.status !== 'closed' && j.status !== 'filled') || !isPast(new Date(j.applicationDeadline)))) {
+      } else if (sortedJobs.some(j => !isFinishedJobStatus(j.status) || !isPast(new Date(j.applicationDeadline)))) {
         status = 'active';
       }
 
@@ -1277,11 +1278,7 @@ const POCDashboard = () => {
                 <>
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     {paginatedJobs.map((job) => {
-                      const d = new Date(job.applicationDeadline);
-                      if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0) {
-                        d.setHours(23, 59, 59, 999);
-                      }
-                      const isClosed = job.status === 'closed' || d < new Date();
+                      const isClosed = isFinishedJobStatus(job.status) || new Date(job.applicationDeadline) < new Date();
 
                       return (
                         <div key={job._id} className={`card hover:shadow-md transition-shadow ${isClosed ? 'bg-red-50/50 border-red-200' : ''}`}>
@@ -1575,10 +1572,10 @@ const POCDashboard = () => {
                                       <div className="text-right flex flex-col items-end gap-2.5">
                                         <div className="flex items-center gap-2">
                                           <span className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-widest ${job.status === 'active' || job.status === 'application_stage' ? 'bg-green-100 text-green-700 border border-green-200' :
-                                            job.status === 'closed' || isPast(new Date(job.applicationDeadline)) ? 'bg-red-100 text-red-700 border border-red-200' :
+                                            isFinishedJobStatus(job.status) || isPast(new Date(job.applicationDeadline)) ? 'bg-red-100 text-red-700 border border-red-200' :
                                               'bg-blue-100 text-blue-700 border border-blue-200'
                                             }`}>
-                                            {isPast(new Date(job.applicationDeadline)) ? 'Deadline Passed' : job.status?.replace('_', ' ')}
+                                            {isFinishedJobStatus(job.status) ? jobStatusLabel(job.status) : isPast(new Date(job.applicationDeadline)) ? 'Deadline Passed' : jobStatusLabel(job.status)}
                                           </span>
                                         </div>
                                         <div className="bg-white px-3 py-1.5 rounded-lg border shadow-sm">

@@ -424,6 +424,130 @@ router.get('/', auth, async (req, res) => {
  *       404:
  *         description: Not found
  */
+// Rejections restored by scripts/repair-lost-application-status-updates.js have no reason: the
+// coordinator's note was never saved. Coordinators see their jobs' ones; managers see all.
+const missingReasonScope = async (user) => {
+  const scope = { needsRejectionReason: true, status: 'rejected' };
+  if (user.role === 'manager') return scope;
+  const jobIds = await Job.find({
+    $or: [{ coordinator: user._id }, { createdBy: user._id }, { coordinator: { $exists: false } }, { coordinator: null }]
+  }).distinct('_id');
+  return { ...scope, job: { $in: jobIds } };
+};
+
+/**
+ * @swagger
+ * /api/applications/missing-reasons:
+ *   get:
+ *     summary: Rejected applications that still need a rejection reason, grouped by company and job
+ *     tags: [Applications]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.get('/missing-reasons', auth, authorize('coordinator', 'manager'), async (req, res) => {
+  try {
+    const applications = await Application.find(await missingReasonScope(req.user))
+      .select('job student statusHistory updatedAt')
+      .populate('job', 'title company.name')
+      .populate({ path: 'student', select: 'firstName lastName campus', populate: { path: 'campus', select: 'name' } })
+      .lean();
+
+    const companies = new Map();
+    applications.forEach((application) => {
+      if (!application.job) return;
+      const companyName = application.job.company?.name || 'Company';
+      if (!companies.has(companyName)) companies.set(companyName, { company: companyName, jobs: new Map() });
+      const jobs = companies.get(companyName).jobs;
+      const jobKey = application.job._id.toString();
+      if (!jobs.has(jobKey)) jobs.set(jobKey, { jobId: jobKey, title: application.job.title, applications: [] });
+      const rejectedEntry = [...(application.statusHistory || [])].reverse().find((entry) => entry.status === 'rejected');
+      jobs.get(jobKey).applications.push({
+        applicationId: application._id,
+        studentName: [application.student?.firstName, application.student?.lastName].filter(Boolean).join(' ') || 'Student',
+        campus: application.student?.campus?.name || '',
+        rejectedAt: rejectedEntry?.changedAt || application.updatedAt
+      });
+    });
+
+    const result = [...companies.values()]
+      .map((company) => ({
+        company: company.company,
+        jobs: [...company.jobs.values()].sort((a, b) => a.title.localeCompare(b.title)),
+        count: [...company.jobs.values()].reduce((sum, job) => sum + job.applications.length, 0)
+      }))
+      .sort((a, b) => a.company.localeCompare(b.company));
+
+    res.json({ total: applications.length, companies: result });
+  } catch (error) {
+    console.error('Get missing rejection reasons error:', error);
+    res.status(500).json({ message: 'Unable to load applications that need a reason' });
+  }
+});
+
+/**
+ * @swagger
+ * /api/applications/missing-reasons:
+ *   put:
+ *     summary: Add rejection reasons to restored rejections
+ *     tags: [Applications]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.put('/missing-reasons', auth, authorize('coordinator', 'manager'), [
+  body('reasons').isArray({ min: 1, max: 200 }).withMessage('reasons must be a non-empty list')
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ message: errors.array()[0].msg });
+
+    const entries = req.body.reasons
+      .map((entry) => ({ id: String(entry?.applicationId || ''), reason: String(entry?.reason || '').trim() }))
+      .filter((entry) => mongoose.Types.ObjectId.isValid(entry.id));
+    const tooShort = entries.find((entry) => entry.reason.length < 5);
+    if (tooShort) return res.status(400).json({ message: 'Each reason must be at least 5 characters.' });
+    if (entries.some((entry) => entry.reason.length > 1000)) {
+      return res.status(400).json({ message: 'Each reason must be at most 1000 characters.' });
+    }
+
+    const scope = await missingReasonScope(req.user);
+    const applications = await Application.find({ ...scope, _id: { $in: entries.map((entry) => entry.id) } })
+      .populate('job', 'title company.name');
+    const reasonById = new Map(entries.map((entry) => [entry.id, entry.reason]));
+
+    const notifications = [];
+    for (const application of applications) {
+      const reason = reasonById.get(application._id.toString());
+      application.statusComment = reason;
+      application.feedback = reason;
+      application.feedbackBy = req.userId;
+      const entry = [...(application.statusHistory || [])].reverse()
+        .find((item) => item.status === 'rejected' && !(item.comment || '').trim());
+      if (entry) entry.comment = reason;
+      application.needsRejectionReason = undefined;
+      await application.save();
+      notifications.push({
+        recipient: application.student,
+        type: 'application_update',
+        title: 'Feedback on your application',
+        message: `${application.job?.company?.name || 'Company'} – ${application.job?.title || 'Job'}: ${reason}`,
+        link: `/student/applications`,
+        relatedEntity: { type: 'application', id: application._id }
+      });
+    }
+
+    if (notifications.length) {
+      await Notification.insertMany(notifications);
+      await Promise.all([...new Set(applications.map((a) => a.student.toString()))]
+        .map((studentId) => cacheService.invalidateApplicationCache(studentId).catch(() => {})));
+    }
+
+    res.json({ saved: applications.length, skipped: entries.length - applications.length });
+  } catch (error) {
+    console.error('Save missing rejection reasons error:', error);
+    res.status(500).json({ message: 'Unable to save the reasons' });
+  }
+});
+
 // Get single application
 router.get('/:id', auth, async (req, res) => {
   try {
@@ -688,6 +812,11 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
 
     application.statusHistory = application.statusHistory || [];
     application.statusHistory.push({ status, changedAt: new Date(), changedBy: req.userId, comment: note });
+
+    // Persist the change before any side effects (placement count, notifications, Discord).
+    // This save was dropped in an earlier refactor, so status changes from the coordinator's
+    // Applications page were reported as saved but never stored.
+    await application.save();
 
     // Update placement count if selected or filled
     if (status === 'selected' || status === 'filled') {
