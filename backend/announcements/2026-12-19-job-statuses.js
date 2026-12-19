@@ -50,10 +50,10 @@ module.exports = {
       howItHelps: [
         'No more trying to apply to a job that looks open but has already closed.',
         'If a job is cancelled or filled, you\'ll know, so you can focus on other jobs.',
-        'Messages about a job stay on your dashboard even after the job ends.'
+        'Messages about a job stay on your website dashboard even after the job ends.'
       ],
       steps: [
-        'Open your dashboard and look at the job messages.',
+        'On the website, open your dashboard and look at the job messages.',
         'A red label means the job has ended: Job cancelled (it won\'t go ahead), Positions filled, Closed - no applications, or Closed - no selection (no one was selected).',
         'On Hold means the job is paused. You can\'t apply right now, but it may open again.',
         'When the timer shows Closed, applications for that job have ended.'
