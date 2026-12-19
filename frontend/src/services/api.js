@@ -456,7 +456,8 @@ export const questionAPI = {
 // Notification APIs
 export const notificationAPI = {
   getNotifications: createCachedGetter((params) => api.get('/notifications', { params }), { ttl: 30 * 1000 }),
-  getJobAnnouncements: () => api.get('/notifications', { params: { type: 'job_announcement', limit: 20, activeJobsOnly: true } }),
+  // Includes announcements for closed/filled jobs: students should see that the job they were waiting on has closed.
+  getJobAnnouncements: () => api.get('/notifications', { params: { type: 'job_announcement', limit: 20 } }),
   markAllJobAnnouncementsRead: () => api.put('/notifications/read-all', null, { params: { type: 'job_announcement' } }),
   getCampusJobAnnouncements: () => api.get('/notifications/job-announcements/campus'),
   markCampusJobAnnouncementsRead: (announcementIds) => api.put('/notifications/job-announcements/campus/read', { announcementIds }),

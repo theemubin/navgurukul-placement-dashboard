@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, CalendarDays, Check, CheckCheck, Megaphone, RefreshCw, UserRound } from 'lucide-react';
+import { ArrowUpRight, Ban, CalendarDays, Check, CheckCheck, Megaphone, RefreshCw, UserRound } from 'lucide-react';
 import { formatDisplayDateTime } from '../../utils/dateFormat';
 
 const COLLAPSED_COUNT = 3;
@@ -54,9 +54,16 @@ const AnnouncementMessage = ({ id, message }) => {
   );
 };
 
+const FINISHED_JOB_LABELS = {
+  closed: 'Job closed',
+  filled: 'Positions filled'
+};
+
 const AnnouncementRow = ({ item, onMarkRead, renderExtra }) => {
   const metadata = item.metadata || {};
-  const jobStatus = (item.liveJobStatus || metadata.jobStatus)?.replace(/_/g, ' ');
+  const rawJobStatus = item.liveJobStatus || metadata.jobStatus;
+  const finishedLabel = FINISHED_JOB_LABELS[rawJobStatus];
+  const jobStatus = finishedLabel || rawJobStatus?.replace(/_/g, ' ');
   const [marking, setMarking] = useState(false);
 
   const markRead = async () => {
@@ -85,11 +92,21 @@ const AnnouncementRow = ({ item, onMarkRead, renderExtra }) => {
             <span className="text-gray-300" aria-hidden="true">/</span>
             <span className="text-sm font-bold text-primary-800">{metadata.jobTitle || item.title}</span>
             {jobStatus && (
-              <span className="rounded-full bg-primary-100 px-2 py-0.5 text-[10px] font-bold capitalize text-primary-700">
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${
+                  finishedLabel ? 'bg-red-100 text-red-700' : 'bg-primary-100 text-primary-700'
+                }`}
+              >
                 {jobStatus}
               </span>
             )}
           </div>
+          {finishedLabel && (
+            <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-red-700">
+              <Ban size={13} aria-hidden="true" />
+              This job is no longer accepting applications.
+            </p>
+          )}
           <AnnouncementMessage id={item._id} message={item.message} />
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-medium text-gray-500">
             <span className="inline-flex items-center gap-1.5">
