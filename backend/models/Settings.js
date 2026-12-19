@@ -1,3 +1,4 @@
+const { ensureJobStatusStages } = require('../utils/jobStatus');
 const mongoose = require('mongoose');
 const { DEFAULT_SCHOOL_PARENTS } = require('../utils/schoolEligibility');
 
@@ -216,9 +217,11 @@ const DEFAULT_PIPELINE_STAGES = [
   { id: 'application_stage', label: 'Application Stage', description: 'Open for applications', color: 'green', order: 2, isDefault: true, visibleToStudents: true, studentLabel: 'Now Hiring' },
   { id: 'hr_shortlisting', label: 'HR Shortlisting', description: 'Reviewing applications', color: 'indigo', order: 3, isDefault: true, visibleToStudents: true, studentLabel: 'Shortlisting' },
   { id: 'interviewing', label: 'Interviewing', description: 'Interview process ongoing', color: 'blue', order: 4, isDefault: true, visibleToStudents: true, studentLabel: 'Interviews Ongoing' },
-  { id: 'on_hold', label: 'On Hold', description: 'Temporarily paused', color: 'orange', order: 5, isDefault: false, visibleToStudents: true, studentLabel: 'Applications Paused' },
-  { id: 'closed', label: 'Closed', description: 'No longer accepting applications', color: 'red', order: 6, isDefault: true, visibleToStudents: true, studentLabel: 'Closed' },
-  { id: 'filled', label: 'Filled', description: 'Position(s) filled', color: 'purple', order: 7, isDefault: true, visibleToStudents: true, studentLabel: 'Position Filled' }
+  { id: 'on_hold', label: 'On Hold', description: 'Temporarily paused; not accepting applications', color: 'orange', order: 5, isDefault: true, visibleToStudents: true, studentLabel: 'On Hold' },
+  { id: 'closed', label: 'Cancelled', description: 'Cancelled by the placement team; the reason is sent to remaining applicants', color: 'red', order: 6, isDefault: true, visibleToStudents: true, studentLabel: 'Cancelled' },
+  { id: 'filled', label: 'Filled', description: 'Position(s) filled', color: 'purple', order: 7, isDefault: true, visibleToStudents: true, studentLabel: 'Position Filled' },
+  { id: 'closed_no_applications', label: 'No Applications - Closed', description: 'Deadline passed with no applications', color: 'gray', order: 8, isDefault: true, visibleToStudents: true, studentLabel: 'Closed' },
+  { id: 'closed_no_selection', label: 'No Selection - Closed', description: 'All applicants were rejected with a reason', color: 'pink', order: 9, isDefault: true, visibleToStudents: true, studentLabel: 'Closed - No Selection' }
 ];
 
 // Default School Modules
@@ -331,6 +334,13 @@ settingsSchema.statics.getSettings = async function () {
     // Ensure pipeline stages exist (for existing databases)
     if (!settings.jobPipelineStages || settings.jobPipelineStages.length === 0) {
       settings.jobPipelineStages = DEFAULT_PIPELINE_STAGES;
+      await settings.save();
+    }
+
+    // Existing databases: show "Closed" as "Cancelled" and add On Hold and the conditional closing stages.
+    if (ensureJobStatusStages(settings.jobPipelineStages)) {
+      settings.jobPipelineStages.sort((a, b) => a.order - b.order);
+      settings.markModified('jobPipelineStages');
       await settings.save();
     }
 

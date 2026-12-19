@@ -77,6 +77,12 @@ const applicationSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  // Set on rejections restored by scripts/repair-lost-application-status-updates.js: the
+  // coordinator's reason was lost, so they are asked to add it (GET /applications/missing-reasons).
+  needsRejectionReason: {
+    type: Boolean,
+    default: undefined
+  },
   // History of status changes for audit / display to students
   statusHistory: [{
     status: String,
@@ -117,6 +123,8 @@ const applicationSchema = new mongoose.Schema({
 }, {
   timestamps: true
 });
+
+applicationSchema.index({ needsRejectionReason: 1 }, { sparse: true });
 
 // Compound index for unique applications
 applicationSchema.index({ student: 1, job: 1 }, { unique: true });

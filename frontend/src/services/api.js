@@ -375,6 +375,8 @@ export const applicationAPI = {
     return afterApplicationChange(api.put(`/applications/${id}/status`, body));
   },
   updateRound: (id, roundData) => afterApplicationChange(api.put(`/applications/${id}/rounds`, roundData)),
+  getMissingReasons: () => api.get('/applications/missing-reasons'),
+  saveMissingReasons: (reasons) => afterApplicationChange(api.put('/applications/missing-reasons', { reasons })),
   addRecommendation: (id, reason) => api.put(`/applications/${id}/recommend`, { reason }),
   withdraw: (id) => afterApplicationChange(api.put(`/applications/${id}/withdraw`)),
   exportCSV: (params) => api.get('/applications/export/csv', { params, responseType: 'blob' }),
@@ -456,7 +458,8 @@ export const questionAPI = {
 // Notification APIs
 export const notificationAPI = {
   getNotifications: createCachedGetter((params) => api.get('/notifications', { params }), { ttl: 30 * 1000 }),
-  getJobAnnouncements: () => api.get('/notifications', { params: { type: 'job_announcement', limit: 20, activeJobsOnly: true } }),
+  // Includes announcements for closed/filled jobs: students should see that the job they were waiting on has closed.
+  getJobAnnouncements: () => api.get('/notifications', { params: { type: 'job_announcement', limit: 20 } }),
   markAllJobAnnouncementsRead: () => api.put('/notifications/read-all', null, { params: { type: 'job_announcement' } }),
   getCampusJobAnnouncements: () => api.get('/notifications/job-announcements/campus'),
   markCampusJobAnnouncementsRead: (announcementIds) => api.put('/notifications/job-announcements/campus/read', { announcementIds }),
@@ -465,6 +468,12 @@ export const notificationAPI = {
   markAllAsRead: () => api.put('/notifications/read-all'),
   deleteNotification: (id) => api.delete(`/notifications/${id}`),
   clearRead: () => api.delete('/notifications/clear/read')
+};
+
+// "What's new" updates (backend/announcements), one card per role
+export const whatsNewAPI = {
+  list: () => api.get('/whats-new'),
+  markSeen: (id) => api.post(`/whats-new/${encodeURIComponent(id)}/seen`)
 };
 
 // Stats APIs

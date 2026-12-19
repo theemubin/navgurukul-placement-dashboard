@@ -1349,7 +1349,7 @@ router.get('/campus-poc/eligible-jobs', auth, authorize('campus_poc'), cacheMidd
   try {
     const campusIds = getPOCManagedCampusIds(req.user);
     // Support both legacy 'active' and pipeline stages
-    const activeStatuses = ['active', 'application_stage', 'hr_shortlisting', 'interviewing', 'closed'];
+    const activeStatuses = ['active', 'application_stage', 'hr_shortlisting', 'interviewing', 'on_hold', 'closed', 'closed_no_applications', 'closed_no_selection'];
 
     const { cycleId, summary } = req.query;
     const liteSummary = summary === 'lite';
