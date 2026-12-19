@@ -55,8 +55,10 @@ const AnnouncementMessage = ({ id, message }) => {
 };
 
 const FINISHED_JOB_LABELS = {
-  closed: 'Job closed',
-  filled: 'Positions filled'
+  closed: 'Job cancelled',
+  filled: 'Positions filled',
+  closed_no_applications: 'Closed - no applications',
+  closed_no_selection: 'Closed - no selection'
 };
 
 const AnnouncementRow = ({ item, onMarkRead, renderExtra }) => {

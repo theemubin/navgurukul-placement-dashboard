@@ -3,8 +3,7 @@ const Notification = require('../models/Notification');
 const Application = require('../models/Application');
 const Job = require('../models/Job');
 
-// Announcements for these jobs drop off the dashboard feeds (they stay on the Notifications page).
-const FINISHED_JOB_STATUSES = ['closed', 'filled'];
+const { FINISHED_JOB_STATUSES, isFinishedJobStatus } = require('../utils/jobStatus');
 
 // Same rule the coordinator "Send message" flow uses to pick recipients.
 const INACTIVE_APPLICATION_STATUSES = ['rejected', 'withdrawn'];
@@ -97,8 +96,6 @@ const getJobStatuses = async (jobIds) => {
   const jobs = await Job.find({ _id: { $in: jobIds } }).select('status').lean();
   return new Map(jobs.map((job) => [job._id.toString(), job.status]));
 };
-
-const isFinishedJobStatus = (status) => FINISHED_JOB_STATUSES.includes(status);
 
 module.exports = {
   FINISHED_JOB_STATUSES,
