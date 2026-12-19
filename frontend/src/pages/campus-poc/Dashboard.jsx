@@ -1277,11 +1277,7 @@ const POCDashboard = () => {
                 <>
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     {paginatedJobs.map((job) => {
-                      const d = new Date(job.applicationDeadline);
-                      if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0) {
-                        d.setHours(23, 59, 59, 999);
-                      }
-                      const isClosed = job.status === 'closed' || d < new Date();
+                      const isClosed = job.status === 'closed' || new Date(job.applicationDeadline) < new Date();
 
                       return (
                         <div key={job._id} className={`card hover:shadow-md transition-shadow ${isClosed ? 'bg-red-50/50 border-red-200' : ''}`}>

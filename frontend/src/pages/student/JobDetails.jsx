@@ -417,15 +417,8 @@ const JobDetails = () => {
 
   if (!job) return null;
 
-  const getEffectiveDeadline = (dl) => {
-    const d = new Date(dl);
-    // Legacy date-only deadlines are stored at midnight; treat as end of that day
-    if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0) {
-      d.setHours(23, 59, 59, 999);
-    }
-    return d;
-  };
-  const isDeadlinePassed = getEffectiveDeadline(job.applicationDeadline) < new Date();
+  // Same rule as the server's apply check: closed once the stored deadline has passed.
+  const isDeadlinePassed = !!job.applicationDeadline && new Date(job.applicationDeadline) < new Date();
 
   const renderContent = () => (
     <div className="space-y-6 animate-fadeIn">
