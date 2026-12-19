@@ -5,6 +5,7 @@ const Job = require('../models/Job');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
 const { newAnnouncementId, syncJobAnnouncementsSafely } = require('../services/jobAnnouncementService');
+const { CANCELLED_STATUS, FINISHED_JOB_STATUSES, isFinishedJobStatus, getClosureOptions, closureStatusError } = require('../utils/jobStatus');
 const Settings = require('../models/Settings');
 const Skill = require('../models/Skill');
 const InterestRequest = require('../models/InterestRequest');
@@ -548,13 +549,22 @@ router.get('/', auth, cacheMiddleware({ type: 'jobs', keyPrefix: 'jobs' }), asyn
       return jobObj;
     });
 
+    // Staff only: which conditional closing statuses each job can move to (drives the status menu).
+    if (['coordinator', 'manager'].includes(req.user.role) && jobsWithCounts.length > 0) {
+      const closureOptions = await getClosureOptions(jobsWithCounts);
+      jobsWithCounts.forEach((job) => {
+        const options = closureOptions.get(job._id.toString());
+        job.closureOptions = { noApplications: !!options?.noApplications, noSelection: !!options?.noSelection };
+      });
+    }
+
     const now = new Date();
     const stale7Cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const stale14Cutoff = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
     const filteredJobs = useSummaryFilter
       ? jobsWithCounts.filter(job => {
           const statusCounts = job.statusCounts || {};
-          const isActiveJob = !['draft', 'closed', 'filled'].includes(job.status);
+          const isActiveJob = job.status !== 'draft' && !isFinishedJobStatus(job.status);
           const hasPipeline = (statusCounts.applied || 0)
             + (statusCounts.application_stage || 0)
             + (statusCounts.hr_shortlisting || 0)
@@ -1019,12 +1029,16 @@ router.put('/:id', auth, authorize('coordinator', 'manager'), async (req, res) =
     }
 
     const previousStatus = job.status;
-    const isClosingJob = req.body.status === 'closed' && previousStatus !== 'closed';
+    const isClosingJob = req.body.status === CANCELLED_STATUS && previousStatus !== CANCELLED_STATUS;
     const closeReason = (req.body.notes || '').toString().trim();
     if (isClosingJob && !closeReason) {
       return res.status(400).json({
-        message: 'A rejection reason is required when closing a job.'
+        message: 'A reason is required when cancelling a job. It is sent to the remaining applicants.'
       });
+    }
+    if (req.body.status) {
+      const closureError = await closureStatusError(job, req.body.status);
+      if (closureError) return res.status(400).json({ message: closureError });
     }
     const settings = await Settings.getSettings();
     const wasVisible = job.status === 'active' ||
@@ -1492,9 +1506,9 @@ router.patch('/:id/status', auth, authorize('coordinator', 'manager'), async (re
     if (!newStatus) {
       return res.status(400).json({ message: 'Status is required' });
     }
-    if (newStatus === 'closed' && !notes?.toString().trim()) {
+    if (newStatus === CANCELLED_STATUS && !notes?.toString().trim()) {
       return res.status(400).json({
-        message: 'A rejection reason is required when closing a job.'
+        message: 'A reason is required when cancelling a job. It is sent to the remaining applicants.'
       });
     }
 
@@ -1511,6 +1525,9 @@ router.patch('/:id/status', auth, authorize('coordinator', 'manager'), async (re
     if (!job) {
       return res.status(404).json({ message: 'Job not found' });
     }
+
+    const closureError = await closureStatusError(job, newStatus);
+    if (closureError) return res.status(400).json({ message: closureError });
 
     const previousStatus = job.status;
 
@@ -1537,7 +1554,7 @@ router.patch('/:id/status', auth, authorize('coordinator', 'manager'), async (re
     const wasVisible = prevStage?.visibleToStudents;
     const isNowVisible = newStage?.visibleToStudents;
 
-    if (!wasVisible && isNowVisible && newStatus !== 'closed' && newStatus !== 'filled') {
+    if (!wasVisible && isNowVisible && !isFinishedJobStatus(newStatus)) {
       try {
         const eligibleStudents = await User.find({
           role: 'student',
@@ -1565,8 +1582,8 @@ router.patch('/:id/status', auth, authorize('coordinator', 'manager'), async (re
       }
     }
 
-    // If job moved to 'closed', reject pending applications and capture coordinator notes.
-    if (newStatus === 'closed') {
+    // Cancelling a job rejects pending applications with the coordinator's reason.
+    if (newStatus === CANCELLED_STATUS) {
       try {
         const excluded = ['selected', 'withdrawn', 'rejected', 'closed'];
         const affectedApplications = await Application.find({
@@ -2823,16 +2840,17 @@ router.get('/stats/summary', auth, authorize('coordinator', 'manager'), cacheMid
 
     const deadlineClosedHrPending = jobs.filter(job => {
       const deadlinePassed = job.applicationDeadline && new Date(job.applicationDeadline) < new Date();
-      const isOpenPipeline = !['closed', 'filled'].includes(job.status);
+      const isOpenPipeline = !isFinishedJobStatus(job.status);
       const hrShortlistingCount = applicationStatusCounts[job._id.toString()]?.hr_shortlisting || 0;
       return deadlinePassed && isOpenPipeline && hrShortlistingCount === 0;
     }).length;
 
     const totalJobs = jobs.length;
-    const activeJobs = jobs.filter(job => !['draft', 'closed', 'filled'].includes(job.status)).length;
-    const totalPositions = jobs.filter(job => !['draft', 'closed', 'filled'].includes(job.status)).reduce((sum, job) => sum + (job.maxPositions || 0), 0);
-    const noUpdate7Days = jobs.filter(job => !['draft', 'closed', 'filled'].includes(job.status) && new Date(job.updatedAt || 0) <= stale7Cutoff).length;
-    const noUpdate14Days = jobs.filter(job => !['draft', 'closed', 'filled'].includes(job.status) && new Date(job.updatedAt || 0) <= stale14Cutoff).length;
+    const isLiveJob = (job) => job.status !== 'draft' && !isFinishedJobStatus(job.status);
+    const activeJobs = jobs.filter(isLiveJob).length;
+    const totalPositions = jobs.filter(isLiveJob).reduce((sum, job) => sum + (job.maxPositions || 0), 0);
+    const noUpdate7Days = jobs.filter(job => isLiveJob(job) && new Date(job.updatedAt || 0) <= stale7Cutoff).length;
+    const noUpdate14Days = jobs.filter(job => isLiveJob(job) && new Date(job.updatedAt || 0) <= stale14Cutoff).length;
 
     res.json({
       totalJobs,
@@ -2872,7 +2890,7 @@ router.get('/stats/coordinator-jobs', auth, authorize('manager'), async (req, re
           _id: '$coordinator',
           totalJobs: { $sum: 1 },
           activeJobs: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
-          closedJobs: { $sum: { $cond: [{ $in: ['$status', ['closed', 'filled']] }, 1, 0] } }
+          closedJobs: { $sum: { $cond: [{ $in: ['$status', FINISHED_JOB_STATUSES] }, 1, 0] } }
         }
       },
       {

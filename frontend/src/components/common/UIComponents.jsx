@@ -361,14 +361,10 @@ export const LiveTimer = ({ deadline, compact = false }) => {
 
   useEffect(() => {
     if (!deadline) return;
-    const d = new Date(deadline);
-    
-    // If the stored deadline has a midnight time component (legacy date-only storage),
-    // treat it as "end of that day" (23:59:59 local time) so the job stays open all day.
-    if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0) {
-      d.setHours(23, 59, 59, 999);
-    }
-    const target = d.getTime();
+    // Count down to the stored deadline exactly: the server rejects applications the moment
+    // it passes. (Stretching a midnight deadline to 23:59 here kept the timer running for up
+    // to a day after Apply had already started returning "deadline has passed".)
+    const target = new Date(deadline).getTime();
     
     const update = () => {
       const now = new Date().getTime();

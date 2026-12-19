@@ -685,6 +685,11 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
     application.statusHistory = application.statusHistory || [];
     application.statusHistory.push({ status, changedAt: new Date(), changedBy: req.userId, comment: note });
 
+    // Persist the change before any side effects (placement count, notifications, Discord).
+    // This save was dropped in an earlier refactor, so status changes from the coordinator's
+    // Applications page were reported as saved but never stored.
+    await application.save();
+
     // Update placement count if selected or filled
     if (status === 'selected' || status === 'filled') {
       await Job.findByIdAndUpdate(application.job._id, {
