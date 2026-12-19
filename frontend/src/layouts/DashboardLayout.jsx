@@ -3,11 +3,14 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/common/Sidebar';
 import Navbar from '../components/common/Navbar';
 import BottomNav from '../components/common/BottomNav';
+import MissingRejectionReasonsModal from '../components/coordinator/MissingRejectionReasonsModal';
+import { useAuth } from '../context/AuthContext';
 
 const DashboardLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
   const [forumUnreadCount, setForumUnreadCount] = useState(0);
+  const { user } = useAuth();
 
   // Update isMobile on resize to be defensive against missing responsive classes
   useEffect(() => {
@@ -47,6 +50,9 @@ const DashboardLayout = () => {
 
       {/* Bottom Navigation for Mobile */}
       <BottomNav />
+
+      {/* Staff: add rejection reasons lost by the old Applications-page bug */}
+      {['coordinator', 'manager'].includes(user?.role) && <MissingRejectionReasonsModal />}
     </div>
   );
 };
