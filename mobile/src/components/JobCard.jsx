@@ -7,7 +7,7 @@ export const DeadlineText = ({ deadline }) => {
   const left = daysLeft(deadline);
   if (left === null) return null;
   if (left < 0) return <span className="text-gray-400">Closed</span>;
-  if (left === 0) return <span className="font-semibold text-red-600">Last day to apply</span>;
+  if (left === 0) return <span className="font-semibold text-red-600">Closes within 24 hours</span>;
   return <span className={left <= 3 ? 'font-semibold text-red-600' : ''}>{left} day{left === 1 ? '' : 's'} left</span>;
 };
 

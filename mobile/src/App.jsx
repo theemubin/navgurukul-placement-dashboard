@@ -16,6 +16,9 @@ import JobDetail from './screens/JobDetail';
 import Notifications from './screens/Notifications';
 import Profile from './screens/Profile';
 import More from './screens/More';
+import WhatsNew from './screens/WhatsNew';
+import WhatsNewPopup from './components/WhatsNewPopup';
+import { WhatsNewProvider } from './lib/whatsNew';
 
 const TAB_ROOTS = ['/home', '/jobs', '/notifications', '/profile', '/more'];
 
@@ -102,8 +105,11 @@ function SignedInApp() {
           <Route path="/more" element={<More />} />
         </Route>
         <Route path="/jobs/:id" element={<JobDetail />} />
+        <Route path="/whats-new" element={<WhatsNew />} />
         <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>
+      {/* New features for students, written in backend/announcements */}
+      <WhatsNewPopup />
     </>
   );
 }
@@ -118,7 +124,9 @@ export default function App() {
   else {
     content = (
       <AppStateProvider>
-        <SignedInApp />
+        <WhatsNewProvider>
+          <SignedInApp />
+        </WhatsNewProvider>
       </AppStateProvider>
     );
   }

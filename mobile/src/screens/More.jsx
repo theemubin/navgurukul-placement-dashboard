@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
   BadgeCheck, BellRing, ChevronRight, ExternalLink, FileSearch, FolderKanban, GraduationCap,
-  LayoutDashboard, LogOut, ShieldAlert, Smartphone
+  LayoutDashboard, LogOut, ShieldAlert, Smartphone, Sparkles
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useWhatsNew } from '../lib/whatsNew';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useAppState } from '../lib/appState';
@@ -23,6 +25,8 @@ const DASHBOARD_LINKS = [
 
 export default function More() {
   const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+  const { unseenCount } = useWhatsNew();
   const { showToast } = useAppState();
   const { updateAvailable, latest, downloadUrl } = useUpdate();
   const [version, setVersion] = useState('');
@@ -57,6 +61,18 @@ export default function More() {
     <div>
       <PageHeader title="More" />
       <div className="space-y-4 px-4 pt-4">
+        <button type="button" onClick={() => navigate('/whats-new')} className="card flex w-full items-center gap-3 p-3.5 text-left active:bg-gray-50">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-white"><Sparkles className="h-[18px] w-[18px]" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-gray-900">What's new</span>
+            <span className="block truncate text-xs text-gray-500">New features and how they help you</span>
+          </span>
+          {unseenCount > 0 && (
+            <span className="rounded-full bg-primary-600 px-2 py-0.5 text-[11px] font-bold text-white">{unseenCount} new</span>
+          )}
+          <ChevronRight className="h-4 w-4 text-gray-300" />
+        </button>
+
         <section>
           <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-gray-500">On the dashboard</p>
           <div className="card divide-y divide-gray-50 overflow-hidden">
