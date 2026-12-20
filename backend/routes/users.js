@@ -30,6 +30,89 @@ const normalizeCefrLevel = (value) => {
   return compact;
 };
 
+// A 400-level error thrown from inside the profile update handler.
+const badRequest = (message) => Object.assign(new Error(message), { statusCode: 400 });
+
+// Student-editable profile fields that decide whether an approved profile has
+// really changed (and must go back to 'draft' for PoC re-approval).
+const PROFILE_CHANGE_FIELDS = [
+  'linkedIn', 'github', 'portfolio', 'about',
+  'currentSchool', 'currentModule', 'customModuleDescription', 'houseName', 'joiningDate',
+  'tenthGrade', 'twelfthGrade', 'higherEducation', 'courses', 'hometown', 'openForRoles',
+  'englishProficiency', 'languages', 'softSkills', 'technicalSkills', 'officeSkills',
+  'councilService', 'resume', 'resumeLink', 'resumes'
+];
+// Bookkeeping keys that never count as a student change.
+const PROFILE_CHANGE_IGNORED_KEYS = new Set([
+  '_id', 'id', '__v', 'addedAt', 'createdAt', 'updatedAt', 'approvedBy', 'approvedAt', 'status'
+]);
+
+const toDayString = (value) => {
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+};
+
+// Normalise a value so equivalent forms compare equal: ''/null/undefined/[]/{}
+// and false are "empty", dates compare by day, ObjectIds as strings.
+const normalizeForCompare = (value) => {
+  if (value === null || value === undefined || value === false) return undefined;
+  if (value instanceof Date) return toDayString(value) || undefined;
+  if (value?._bsontype === 'ObjectId' || value?._bsontype === 'ObjectID') return String(value);
+  if (value instanceof Map) value = Object.fromEntries(value);
+  if (Array.isArray(value)) {
+    const arr = value.map(normalizeForCompare).filter((v) => v !== undefined);
+    return arr.length ? arr : undefined;
+  }
+  if (typeof value === 'object') {
+    const out = {};
+    Object.keys(value).sort().forEach((key) => {
+      if (PROFILE_CHANGE_IGNORED_KEYS.has(key)) return;
+      const v = normalizeForCompare(value[key]);
+      if (v !== undefined) out[key] = v;
+    });
+    return Object.keys(out).length ? out : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : trimmed;
+  }
+  return value;
+};
+
+const buildProfileChangeSnapshot = (user) => {
+  const obj = user.toObject({ depopulate: true, virtuals: false, getters: false });
+  const sp = obj.studentProfile || {};
+  const picked = {};
+  PROFILE_CHANGE_FIELDS.forEach((field) => { picked[field] = sp[field]; });
+  // fieldOfStudy is a legacy alias the save fills from department; only a
+  // different value is a change.
+  if (Array.isArray(picked.higherEducation)) {
+    picked.higherEducation = picked.higherEducation.map((entry) => {
+      if (!entry || !entry.fieldOfStudy || entry.fieldOfStudy !== entry.department) return entry;
+      const { fieldOfStudy, ...rest } = entry;
+      return rest;
+    });
+  }
+  return JSON.stringify(normalizeForCompare({
+    firstName: obj.firstName,
+    lastName: obj.lastName,
+    phone: obj.phone,
+    gender: obj.gender,
+    profile: picked
+  }) || {});
+};
+
+// Snapshot stored on approval for the PoC diff view. Never nest the previous
+// snapshot or the (large, Ghar-owned) externalData inside it.
+const buildApprovalSnapshot = (student) => {
+  const snapshot = JSON.parse(JSON.stringify(student.studentProfile || {}));
+  delete snapshot.lastApprovedSnapshot;
+  delete snapshot.externalData;
+  snapshot.phone = student.phone || '';
+  snapshot.gender = student.gender || '';
+  return snapshot;
+};
+
 /**
  * @swagger
  * tags:
@@ -745,11 +828,23 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
       user.studentProfile.resumeAccessibilityRemark = 'Uploaded via dashboard';
     }
 
+    const isStudent = user.role === 'student';
+    if (isStudent && !user.studentProfile) user.studentProfile = {};
+    // Fields Ghar owns (shown locked in the form) are never taken from a student
+    // save: the form pre-fills them from Ghar, and copying them back would both
+    // look like a change and, for English, can fail validation ("Pre A1").
+    const gharFields = isStudent ? (user.studentProfile?.externalData?.ghar || {}) : {};
+    const gharOwns = (key) => {
+      const v = gharFields?.[key]?.value;
+      return v !== undefined && v !== null && v !== '';
+    };
+    const profileBefore = isStudent ? buildProfileChangeSnapshot(user) : null;
+
     // Update basic info
-    if (updates.firstName) user.firstName = updates.firstName;
-    if (updates.lastName) user.lastName = updates.lastName;
-    if (updates.phone) user.phone = updates.phone;
-    if (updates.gender) user.gender = updates.gender;
+    if (updates.firstName && !gharOwns('firstName')) user.firstName = updates.firstName;
+    if (updates.lastName && !gharOwns('lastName')) user.lastName = updates.lastName;
+    if (updates.phone && !gharOwns('phone')) user.phone = updates.phone;
+    if (updates.gender && !gharOwns('gender')) user.gender = updates.gender;
 
     // Update Discord info
     if (updates.discord) {
@@ -779,7 +874,8 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
       const profileUpdates = [
         'linkedIn', 'github', 'portfolio', 'about',
         'currentSchool', 'currentModule', 'customModuleDescription', 'resumeLink', 'houseName', 'resume'
-      ];
+      ].filter((field) => !(field === 'currentSchool' && gharOwns('currentSchool'))
+        && !(field === 'currentModule' && gharOwns('currentModule')));
 
       // Validate resume link if present before applying
       if (updates.resumeLink !== undefined && updates.resumeLink !== '') {
@@ -794,37 +890,27 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
       }
 
       profileUpdates.forEach(field => {
-        if (updates[field] !== undefined) {
-          user.studentProfile[field] = updates[field];
-        }
+        if (updates[field] === undefined) return;
+        // An empty resume/resumeLink in a profile save never clears resumes:
+        // a stale form or browser draft must not wipe uploads. Resumes are
+        // removed only through DELETE /profile/resumes/:id.
+        if ((field === 'resume' || field === 'resumeLink') && !String(updates[field] || '').trim()) return;
+        // Don't turn an unset optional field into '' (would look like a change).
+        if (updates[field] === '' && !user.studentProfile[field]) return;
+        user.studentProfile[field] = updates[field];
       });
 
-      // Clear ATS and accessibility checks if resume is cleared
-      if (updates.resume === '' || updates.resumeLink === '') {
-        user.studentProfile.resumes = [];
-        user.studentProfile.resume = '';
-        user.studentProfile.resumeLink = '';
-        user.studentProfile.resumeAccessible = null;
-        user.studentProfile.resumeAccessibilityRemark = '';
-        user.studentProfile.resumeAts = {
-          overallScore: null,
-          qualityFlag: null,
-          textLength: 0,
-          status: null,
-          sourceUrl: '',
-          errorMessage: '',
-          atsSummary: '',
-          nameMatch: { isMatch: null, confidence: 0, matchedName: '', reason: '' },
-          breakdown: { keywordAlignment: 0, skillsRelevance: 0, projectImpact: 0, structureReadability: 0, experienceStrength: 0 },
-          strengths: [],
-          gaps: [],
-          actionItems: []
-        };
-      }
-
-      // Handle joining date
-      if (updates.joiningDate) {
-        user.studentProfile.joiningDate = new Date(updates.joiningDate);
+      // Handle joining date (Ghar admission date wins when present). Keep the
+      // stored timestamp if the day is unchanged — the form only sends YYYY-MM-DD.
+      if (updates.joiningDate && !gharOwns('admissionDate')) {
+        const joiningDate = new Date(updates.joiningDate);
+        if (Number.isNaN(joiningDate.getTime())) {
+          throw badRequest('Invalid joining date.');
+        }
+        const current = user.studentProfile.joiningDate;
+        if (!current || toDayString(current) !== toDayString(joiningDate)) {
+          user.studentProfile.joiningDate = joiningDate;
+        }
       }
 
       // Handle nested objects for academic details
@@ -862,15 +948,21 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
           ...updates.englishProficiency
         };
 
+        // Ghar-owned English levels are kept as stored (Ghar values such as
+        // "Pre A1" are not CEFR levels and are shown read-only in the form).
+        const stored = user.studentProfile.englishProficiency || {};
+        if (gharOwns('englishSpeaking')) incoming.speaking = stored.speaking || '';
+        if (gharOwns('englishWriting')) incoming.writing = stored.writing || '';
+
         const speaking = normalizeCefrLevel(incoming.speaking);
         const writing = normalizeCefrLevel(incoming.writing);
 
         if (incoming.speaking && incoming.speaking !== '' && !cefrLevels.has(speaking)) {
-          throw new Error('Invalid English speaking level. Choose a valid CEFR level.');
+          throw badRequest('Invalid English speaking level. Choose a valid CEFR level (A1–C2).');
         }
 
         if (incoming.writing && incoming.writing !== '' && !cefrLevels.has(writing)) {
-          throw new Error('Invalid English writing level. Choose a valid CEFR level.');
+          throw badRequest('Invalid English writing level. Choose a valid CEFR level (A1–C2).');
         }
 
         user.studentProfile.englishProficiency = {
@@ -885,6 +977,7 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
         }
 
         const cefrLevels = new Set(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
+        const existingLanguageIds = new Set((user.studentProfile.languages || []).map((l) => String(l._id)));
         const normalizedLanguages = updates.languages.map((language, index) => {
           const normalized = {
             language: typeof language?.language === 'string' ? language.language.trim() : '',
@@ -894,18 +987,23 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
           };
 
           if (!normalized.language || !cefrLevels.has(normalized.speaking) || !cefrLevels.has(normalized.writing)) {
-            throw new Error(`Invalid language entry at position ${index + 1}. Choose a language and valid speaking and writing levels.`);
+            throw badRequest(`Invalid language entry at position ${index + 1}. Choose a language and valid speaking and writing levels.`);
           }
 
           ['reading', 'listening'].forEach((field) => {
             const value = normalizeCefrLevel(language?.[field]);
             if (value) {
               if (!cefrLevels.has(value)) {
-                throw new Error(`Invalid ${field} level at language entry ${index + 1}.`);
+                throw badRequest(`Invalid ${field} level at language entry ${index + 1}.`);
               }
               normalized[field] = value;
             }
           });
+
+          // Keep the existing subdocument id so a resave isn't a "new" entry.
+          if (language?._id && existingLanguageIds.has(String(language._id))) {
+            normalized._id = language._id;
+          }
 
           return normalized;
         });
@@ -918,7 +1016,11 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
       }
 
       if (updates.technicalSkills !== undefined) {
-        user.studentProfile.technicalSkills = Array.isArray(updates.technicalSkills) ? updates.technicalSkills : [];
+        // Pending legacy skills are shown in the form but are not the student's
+        // own self-assessment until they rate them; never save them as such.
+        user.studentProfile.technicalSkills = Array.isArray(updates.technicalSkills)
+          ? updates.technicalSkills.filter((skill) => skill && !skill.pendingApproval)
+          : [];
       }
 
       if (updates.officeSkills !== undefined) {
@@ -932,15 +1034,18 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
         }
 
         const validLevels = new Set(['', 'Diploma', 'Bachelor', 'Master', 'Doctorate', 'Other']);
+        const existingEducationIds = new Set((user.studentProfile.higherEducation || []).map((e) => String(e._id)));
         user.studentProfile.higherEducation = updates.higherEducation
           .filter((education) => education && Object.entries(education)
             .some(([key, value]) => key !== 'isCompleted' && String(value ?? '').trim() !== ''))
           .map((education, index) => {
             const level = String(education.level || '').trim();
             if (!validLevels.has(level)) {
-              throw new Error(`Invalid higher education level at entry ${index + 1}.`);
+              throw badRequest(`Invalid higher education level "${level}" at entry ${index + 1}. Choose Diploma, Bachelor, Master, Doctorate or Other.`);
             }
             return {
+              // Keep the existing subdocument id so a resave isn't a "new" entry.
+              ...(education._id && existingEducationIds.has(String(education._id)) ? { _id: education._id } : {}),
               level,
               institution: String(education.institution || '').trim(),
               department: String(education.department || '').trim(),
@@ -960,6 +1065,50 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
       // Handle courses
       if (updates.courses) {
         user.studentProfile.courses = updates.courses;
+      }
+
+      // Council service: students add/edit post, months and certificate. They
+      // can never set the approval fields — new entries start 'pending' (schema
+      // default); unchanged entries keep their stored status; an edited entry
+      // goes back to 'pending' for PoC review.
+      if (updates.councilService !== undefined) {
+        if (!Array.isArray(updates.councilService)) {
+          throw badRequest('Council service must be an array.');
+        }
+        const existing = user.studentProfile.councilService || [];
+        const byId = new Map(existing.map((entry) => [String(entry._id), entry]));
+        const used = new Set();
+        const sameContent = (a, b) => a.post === b.post
+          && Number(a.monthsServed) === Number(b.monthsServed)
+          && String(a.certificateUrl || '').trim() === String(b.certificateUrl || '').trim();
+
+        user.studentProfile.councilService = updates.councilService
+          .filter((entry) => entry && typeof entry === 'object')
+          .map((entry, index) => {
+            const post = String(entry.post || '').trim();
+            const monthsServed = Number(entry.monthsServed);
+            const certificateUrl = String(entry.certificateUrl || '').trim();
+            if (!post || entry.monthsServed === '' || entry.monthsServed === null
+              || !Number.isFinite(monthsServed) || monthsServed < 0) {
+              throw badRequest(`Invalid council service entry at position ${index + 1}. Post and months served are required.`);
+            }
+            const incoming = { post, monthsServed, certificateUrl };
+
+            let previous = entry._id ? byId.get(String(entry._id)) : undefined;
+            if (previous && used.has(String(previous._id))) previous = undefined;
+            if (!previous) {
+              previous = existing.find((e) => !used.has(String(e._id)) && sameContent(e, incoming));
+            }
+
+            if (previous) {
+              used.add(String(previous._id));
+              if (sameContent(previous, incoming)) {
+                return previous.toObject ? previous.toObject() : previous;
+              }
+              return { _id: previous._id, ...incoming, status: 'pending', addedAt: previous.addedAt };
+            }
+            return incoming;
+          });
       }
 
       // Handle resume upload
@@ -1012,14 +1161,12 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
         user.studentProfile.resumeAccessibilityRemark = 'Uploaded via dashboard';
       }
 
-      // If profile was approved and user made changes (including resume changes), set to draft and save snapshot
+      // If profile was approved and the student really changed something
+      // (including resume changes), send it back to draft for re-approval.
+      // Compared on a normalised snapshot, not modifiedPaths(): the form posts
+      // the whole profile, so every save touches every path.
       if (user.studentProfile.profileStatus === 'approved') {
-        const modifiedPaths = user.modifiedPaths();
-
-        const hasChanges = modifiedPaths.some(path => {
-          if (path === 'updatedAt' || path === 'studentProfile.lastApprovedSnapshot' || path === 'studentProfile') return false;
-          return true;
-        });
+        const hasChanges = buildProfileChangeSnapshot(user) !== profileBefore;
 
         if (hasChanges) {
           // Do not overwrite lastApprovedSnapshot here. 
@@ -1055,7 +1202,7 @@ router.put('/profile', auth, authorize('student', 'coordinator', 'manager', 'cam
     res.json({ message: 'Profile updated successfully', user: updatedUser });
   } catch (error) {
     console.error('Update profile error:', error);
-    if (error.message?.startsWith('Invalid language entry') || error.message?.startsWith('Invalid reading level') || error.message?.startsWith('Invalid listening level')) {
+    if (error.statusCode === 400) {
       return res.status(400).json({ message: error.message });
     }
     if (error.name === 'ValidationError') {
@@ -1155,8 +1302,9 @@ router.post('/profile/resumes', auth, authorize('student'), upload.single('resum
       });
     }
 
+    // Resume changes need re-approval. Keep lastApprovedSnapshot as it was at
+    // approval time so the PoC diff shows what changed since then.
     if (user.studentProfile.profileStatus === 'approved') {
-      user.studentProfile.lastApprovedSnapshot = { ...user.studentProfile.toObject() };
       user.studentProfile.profileStatus = 'draft';
     }
 
@@ -1266,8 +1414,9 @@ router.delete('/profile/resumes/:resumeId', auth, authorize('student'), async (r
       };
     }
 
+    // Resume changes need re-approval. Keep lastApprovedSnapshot as it was at
+    // approval time so the PoC diff shows what changed since then.
     if (user.studentProfile.profileStatus === 'approved') {
-      user.studentProfile.lastApprovedSnapshot = { ...user.studentProfile.toObject() };
       user.studentProfile.profileStatus = 'draft';
     }
 
@@ -1308,6 +1457,13 @@ router.post('/profile/submit', auth, authorize('student'), async (req, res) => {
   try {
     const user = await User.findById(req.userId);
     const previousProfileStatus = user.studentProfile.profileStatus;
+
+    if (previousProfileStatus === 'approved') {
+      return res.status(400).json({ message: 'Your profile is already approved. Make a change to your profile before submitting it again.' });
+    }
+    if (previousProfileStatus === 'pending_approval') {
+      return res.status(400).json({ message: 'Your profile is already waiting for approval.' });
+    }
 
     user.studentProfile.profileStatus = 'pending_approval';
     user.studentProfile.lastSubmittedAt = new Date();
@@ -1517,7 +1673,16 @@ router.put('/students/:studentId/profile/approve', auth, authorize('campus_poc',
 
     if (status === 'approved') {
       // Save a snapshot of this approved profile for future diffing
-      student.studentProfile.lastApprovedSnapshot = JSON.parse(JSON.stringify(student.studentProfile));
+      // Approving the profile also approves council service entries still
+      // waiting for review (students can't approve their own entries).
+      (student.studentProfile.councilService || []).forEach((entry) => {
+        if (!entry.status || entry.status === 'pending') {
+          entry.status = 'approved';
+          entry.approvedBy = req.userId;
+          entry.approvedAt = new Date();
+        }
+      });
+      student.studentProfile.lastApprovedSnapshot = buildApprovalSnapshot(student);
       student.studentProfile.approvedBy = req.userId;
       student.studentProfile.approvedAt = new Date();
       student.studentProfile.revisionNotes = '';

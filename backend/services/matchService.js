@@ -211,6 +211,21 @@ function calculateSkillMatch(student, job) {
     }
   });
 
+  // Office skills (Excel, Tally, ...) are stored like technical skills
+  // ({ skillId, skillName, selfRating }) and match the same way, by id and name.
+  (Array.isArray(student.studentProfile?.officeSkills) ? student.studentProfile.officeSkills : []).forEach(s => {
+    if (!s) return;
+    const level = s.selfRating || 0;
+    const skillNameLower = (s.skillName || '').toLowerCase();
+    const skillId = s.skillId?.toString() || '';
+    if (skillNameLower && (!studentSkillByName.has(skillNameLower) || studentSkillByName.get(skillNameLower) < level)) {
+      studentSkillByName.set(skillNameLower, level);
+    }
+    if (skillId && (!studentSkillById.has(skillId) || studentSkillById.get(skillId) < level)) {
+      studentSkillById.set(skillId, level);
+    }
+  });
+
   // Soft skills saved with a skill id match the job's skill by id, like technical skills.
   softSkillsById.forEach(([id, level]) => {
     if (!studentSkillById.has(id) || studentSkillById.get(id) < level) studentSkillById.set(id, level);
@@ -371,23 +386,31 @@ function calculateEligibilityMatch(student, job, options = {}) {
   // Higher Education
   if (eligibility.higherEducation?.required) {
     totalRequired++;
-    const acceptedDegrees = eligibility.higherEducation.acceptedDegrees || [];
-    const studentDegrees = (profile.higherEducation || []).map(h => h.degree).filter(Boolean);
+    const acceptedDegrees = (eligibility.higherEducation.acceptedDegrees || [])
+      .map(d => String(d || '').trim())
+      .filter(Boolean);
+    const studentDegrees = (profile.higherEducation || [])
+      .map(h => String(h?.degree || '').trim())
+      .filter(Boolean);
 
-    const anyGraduate = acceptedDegrees.some(d => String(d).trim().toLowerCase() === 'any graduate');
-    const meets = anyGraduate
+    // An empty list, or "Any Graduate", means any degree is accepted: the student needs at
+    // least one higher-education entry with a degree filled in (a blank entry doesn't count).
+    const anyDegree = acceptedDegrees.length === 0 ||
+      acceptedDegrees.some(d => d.toLowerCase() === 'any graduate');
+    const meets = anyDegree
       ? studentDegrees.length > 0
       : acceptedDegrees.some(deg => studentDegrees.some(sd => degreeMatches(sd, deg)));
+    const requirementLabel = anyDegree ? 'Any graduate degree' : acceptedDegrees.join('/');
 
     if (meets) passedCount++;
     details.higherEducation = {
       required: true,
       meets,
       studentValue: studentDegrees.join(', ') || 'None',
-      jobRequirement: acceptedDegrees.join(', '),
+      jobRequirement: anyDegree ? 'Any Graduate' : acceptedDegrees.join(', '),
       message: meets
         ? `Education: Matches requirement`
-        : `Education: Requires ${acceptedDegrees.join('/')}`
+        : `Education: Requires ${requirementLabel}`
     };
   } else {
     details.higherEducation = { required: false, meets: true };
@@ -638,6 +661,31 @@ function calculateEligibilityMatch(student, job, options = {}) {
       studentValue: studentRating,
       jobRequirement: reqRating,
       message: meets ? `AtCoder: Rating ${studentRating} (meets req)` : `AtCoder: Requires Rating ${reqRating}`
+    };
+  }
+
+  // Council posts: the student needs an APPROVED council service entry for one of the posts,
+  // served for at least that post's minimum months.
+  const requiredPosts = (eligibility.councilPosts || [])
+    .filter(cp => cp && String(cp.post || '').trim());
+  if (requiredPosts.length > 0) {
+    totalRequired++;
+    const approvedService = (profile.councilService || []).filter(cs => cs?.status === 'approved' && cs.post);
+    const matching = approvedService.find(cs => requiredPosts.some(cp =>
+      String(cp.post).trim().toLowerCase() === String(cs.post).trim().toLowerCase() &&
+      (Number(cs.monthsServed) || 0) >= (Number(cp.minMonths) || 0)
+    ));
+    const meets = !!matching;
+    if (meets) passedCount++;
+    const postLabel = (cp) => (Number(cp.minMonths) > 0 ? `${cp.post} (${cp.minMonths}+ months)` : cp.post);
+    details.councilPost = {
+      required: true,
+      meets,
+      studentValue: approvedService.map(cs => cs.post).join(', ') || 'None approved',
+      jobRequirement: requiredPosts.map(postLabel).join(', '),
+      message: meets
+        ? `Council: ${matching.post} (eligible)`
+        : `Council: Requires approved ${requiredPosts.map(postLabel).join('/')}`
     };
   }
 

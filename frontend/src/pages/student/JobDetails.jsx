@@ -1131,82 +1131,86 @@ const JobDetails = () => {
           {/* Eligibility */}
           <div className="card">
             <h2 className="text-lg font-semibold mb-4">Eligibility Criteria</h2>
-            <div className="space-y-3 text-sm">
-              {job.eligibility?.minCgpa && (
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Minimum CGPA</span>
-                  <span className="font-medium">{job.eligibility.minCgpa}</span>
-                </div>
-              )}
-              {job.eligibility?.schools?.length > 0 && (
-                <div>
-                  <span className="text-gray-500 block mb-1">Schools</span>
-                  <div className="flex flex-wrap gap-1">
-                    {job.eligibility.schools.map((school, i) => (
-                      <span key={i} className="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs">
-                        {school}
+            {(() => {
+              // Every rule the match score checks (backend/services/matchService.js
+              // calculateEligibilityMatch), so students see the same rules they are judged on.
+              const e = job.eligibility || {};
+              const rows = []; // { key, label, value } or { key, label, chips, chipClass }
+              const chipRow = (key, label, items, chipClass) => {
+                const list = (items || []).filter((item) => item && String(item.name || item).trim());
+                if (list.length) rows.push({ key, label, chips: list.map((item) => item.name || item), chipClass });
+              };
+              if (e.tenthGrade?.required) {
+                rows.push({ key: 'tenth', label: '10th Grade', value: e.tenthGrade.minPercentage ? `${e.tenthGrade.minPercentage}% or above` : 'Required' });
+              }
+              if (e.twelfthGrade?.required) {
+                rows.push({ key: 'twelfth', label: '12th Grade', value: e.twelfthGrade.minPercentage ? `${e.twelfthGrade.minPercentage}% or above` : 'Required' });
+              }
+              if (e.higherEducation?.required) {
+                const degrees = (e.higherEducation.acceptedDegrees || []).filter((d) => String(d || '').trim());
+                const anyDegree = !degrees.length || degrees.some((d) => d.trim().toLowerCase() === 'any graduate');
+                if (anyDegree) rows.push({ key: 'higherEd', label: 'Higher Education', value: 'Any graduate degree' });
+                else chipRow('higherEd', 'Higher Education (accepted degrees)', degrees, 'bg-indigo-100 text-indigo-800');
+              }
+              chipRow('schools', 'Schools', e.schools, 'bg-blue-100 text-blue-800');
+              chipRow('campuses', 'Campuses', e.campuses, 'bg-green-100 text-green-800');
+              if (e.minModule) rows.push({ key: 'module', label: 'Minimum Module', value: e.minModule });
+              if (e.minCgpa) rows.push({ key: 'cgpa', label: 'Minimum CGPA', value: e.minCgpa });
+              if (e.femaleOnly) rows.push({ key: 'gender', label: 'Gender Requirement', value: 'Female Only', valueClass: 'text-pink-600' });
+              const attendance = e.minGharAttendance || e.minAttendance;
+              if (attendance) rows.push({ key: 'attendance', label: 'Min Attendance', value: `${attendance}%` });
+              if (e.minMonthsAtNavgurukul) rows.push({ key: 'months', label: 'Min Time at NG', value: `${e.minMonthsAtNavgurukul} months` });
+              chipRow('houses', 'Houses', e.houses, 'bg-amber-100 text-amber-800');
+              if (e.homestate) rows.push({ key: 'homestate', label: 'Home State', value: e.homestate });
+              if (e.hometown) rows.push({ key: 'hometown', label: 'Hometown (district)', value: e.hometown });
+              chipRow('gharStatus', 'Student Status', e.requiredGharStatuses, 'bg-gray-100 text-gray-800');
+              if (e.minReadTheoryLevel) rows.push({ key: 'readTheory', label: 'Min ReadTheory Level', value: e.minReadTheoryLevel });
+              if (e.minAtCoderRating) rows.push({ key: 'atCoder', label: 'Min AtCoder Rating', value: e.minAtCoderRating });
+              chipRow(
+                'council',
+                'Council Post (approved)',
+                (e.councilPosts || []).filter((cp) => cp?.post).map((cp) => (Number(cp.minMonths) > 0 ? `${cp.post} (${cp.minMonths}+ months)` : cp.post)),
+                'bg-purple-100 text-purple-800'
+              );
+              if (e.englishWriting) rows.push({ key: 'writing', label: 'English Writing', value: `${e.englishWriting} or higher` });
+              if (e.englishSpeaking) rows.push({ key: 'speaking', label: 'English Speaking', value: `${e.englishSpeaking} or higher` });
+              const readiness = e.readinessRequirement && e.readinessRequirement !== 'no' ? e.readinessRequirement : null;
+
+              return (
+                <div className="space-y-3 text-sm">
+                  {rows.map((row) => (row.chips ? (
+                    <div key={row.key}>
+                      <span className="text-gray-500 block mb-1">{row.label}</span>
+                      <div className="flex flex-wrap gap-1">
+                        {row.chips.map((chip, i) => (
+                          <span key={i} className={`${row.chipClass} px-2 py-1 rounded text-xs`}>
+                            {chip}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={row.key} className="flex justify-between gap-3">
+                      <span className="text-gray-500">{row.label}</span>
+                      <span className={`font-medium text-right ${row.valueClass || ''}`}>{row.value}</span>
+                    </div>
+                  )))}
+                  {readiness && (
+                    <div className="flex justify-between items-center mt-2 pt-2 border-t border-gray-100">
+                      <span className="text-gray-500">NG Job Readiness</span>
+                      <span className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                        readiness === 'yes' ? 'bg-indigo-100 text-indigo-800' : 'bg-blue-100 text-blue-800'
+                      }`}>
+                        {readiness === 'yes' ? 'Job Ready (100%)' : 'In Progress (30%+)'}
                       </span>
-                    ))}
-                  </div>
+                    </div>
+                  )}
+                  {rows.length === 0 && !readiness && (
+                    <p className="text-green-600 font-medium">Open for all students</p>
+                  )}
                 </div>
-              )}
-              {job.eligibility?.campuses?.length > 0 && (
-                <div>
-                  <span className="text-gray-500 block mb-1">Campuses</span>
-                  <div className="flex flex-wrap gap-1">
-                    {job.eligibility.campuses.map((campus, i) => (
-                      <span key={i} className="bg-green-100 text-green-800 px-2 py-1 rounded text-xs">
-                        {campus.name || campus}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {job.eligibility?.minModule && (
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Minimum Module</span>
-                  <span className="font-medium">{job.eligibility.minModule}</span>
-                </div>
-              )}
-              {job.eligibility?.femaleOnly && (
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Gender Requirement</span>
-                  <span className="font-medium text-pink-600">Female Only</span>
-                </div>
-              )}
-              {job.eligibility?.minAttendance && (
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Min Attendance</span>
-                  <span className="font-medium">{job.eligibility.minAttendance}%</span>
-                </div>
-              )}
-              {job.eligibility?.minMonthsAtNavgurukul && (
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Min Time at NG</span>
-                  <span className="font-medium">{job.eligibility.minMonthsAtNavgurukul} months</span>
-                </div>
-              )}
-              {job.eligibility?.readinessRequirement && job.eligibility.readinessRequirement !== 'no' && (
-                <div className="flex justify-between items-center mt-2 pt-2 border-t border-gray-100">
-                  <span className="text-gray-500">NG Job Readiness</span>
-                  <span className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                    job.eligibility.readinessRequirement === 'yes' ? 'bg-indigo-100 text-indigo-800' : 'bg-blue-100 text-blue-800'
-                  }`}>
-                    {job.eligibility.readinessRequirement === 'yes' ? 'Job Ready (100%)' : 'In Progress (30%+)'}
-                  </span>
-                </div>
-              )}
-              {(!job.eligibility?.schools?.length &&
-                !job.eligibility?.campuses?.length &&
-                !job.eligibility?.minCgpa &&
-                !job.eligibility?.minModule &&
-                !job.eligibility?.femaleOnly &&
-                !job.eligibility?.minAttendance &&
-                !job.eligibility?.minMonthsAtNavgurukul &&
-                (!job.eligibility?.readinessRequirement || job.eligibility.readinessRequirement === 'no')) && (
-                  <p className="text-green-600 font-medium">Open for all students</p>
-                )}
-            </div>
+              );
+            })()}
           </div>
 
           {/* Company Info */}
