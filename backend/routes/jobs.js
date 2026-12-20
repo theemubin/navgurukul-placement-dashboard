@@ -1174,6 +1174,11 @@ router.put('/:id', auth, authorize('coordinator', 'manager'), async (req, res) =
       }
     }
 
+    // A finished job's pending interest requests can't be approved any more: close them.
+    if (req.body.status && req.body.status !== previousStatus) {
+      await interestService.closeInterestRequestsForJob(job, { note: req.body.notes, changedBy: req.userId });
+    }
+
     // Tell applicants the job moved (Interviews Ongoing, On Hold, Position Filled, ...).
     if (req.body.status && req.body.status !== previousStatus) {
       notifyApplicantsOfJobStatus(job, previousStatus, job.status, req.body.notes)
@@ -1385,6 +1390,7 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
       }
 
       await application.save();
+      await interestService.syncInterestRequestWithApplication(application, req.userId, perApplicationFeedbacks?.[appId] || generalFeedback);
 
       // If moving to selected/filled, also mark student as Placed
       if ((status === 'selected' || status === 'filled') && application.student?._id) {
@@ -1473,6 +1479,7 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
     await job.save();
 
     if (job.status !== statusBeforeBulk) {
+      await interestService.closeInterestRequestsForJob(job, { changedBy: req.userId });
       notifyApplicantsOfJobStatus(job, statusBeforeBulk, job.status, 'All positions have been filled.')
         .catch((e) => console.error('Error notifying applicants of job status:', job._id, e.message || e));
     }
@@ -1677,6 +1684,11 @@ router.patch('/:id/status', auth, authorize('coordinator', 'manager'), async (re
       } catch (e) {
         console.error('Error closing applications for job:', job._id, e);
       }
+    }
+
+    // A finished job's pending interest requests can't be approved any more: close them.
+    if (previousStatus !== newStatus) {
+      await interestService.closeInterestRequestsForJob(job, { note: notes, changedBy: req.userId });
     }
 
     // Tell applicants the job moved (Interviews Ongoing, On Hold, Position Filled, ...).
@@ -1901,7 +1913,7 @@ router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
 // === Interest Request Routes ===
 // Rules live in services/interestRequestService.js.
 
-const OPEN_JOB_STATUSES = ['active', 'application_stage', 'hr_shortlisting', 'interviewing'];
+const { OPEN_JOB_STATUSES } = interestService;
 
 // Submit interest request (for students who cannot apply directly)
 /**
@@ -1937,9 +1949,14 @@ const OPEN_JOB_STATUSES = ['active', 'application_stage', 'hr_shortlisting', 'in
  *               resume:
  *                 type: string
  *                 description: Id or URL of one of the student's own resumes
+ *               customResponses:
+ *                 type: array
+ *                 description: Answers to the job's custom requirements ({ requirement, response }); mandatory ones must be true, as for Apply
  *     responses:
  *       201:
  *         description: Interest request submitted
+ *       409:
+ *         description: A request was submitted at the same moment (returns the existing request)
  *       400:
  *         description: Not allowed (already pending/approved, job closed, resume missing, or can apply directly)
  */
@@ -1955,7 +1972,7 @@ router.post('/:id/interest', auth, authorize('student'), [
       return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
     }
 
-    const { reason, acknowledgedGaps = [], improvementPlan = '', resume } = req.body;
+    const { reason, acknowledgedGaps = [], improvementPlan = '', resume, customResponses } = req.body;
     const jobId = req.params.id;
 
     const job = await Job.findById(jobId).populate('requiredSkills.skill');
@@ -1967,6 +1984,12 @@ router.post('/:id/interest', auth, authorize('student'), [
     }
     if (job.applicationDeadline && new Date() > new Date(job.applicationDeadline)) {
       return res.status(400).json({ message: 'Application deadline has passed' });
+    }
+
+    // Mandatory custom requirements apply to interest too, so an approved interest can't skip them
+    const customCheck = interestService.checkCustomResponses(job, customResponses);
+    if (customCheck.error) {
+      return res.status(400).json({ message: customCheck.error });
     }
 
     const student = await User.findById(req.userId)
@@ -2024,6 +2047,7 @@ router.post('/:id/interest', auth, authorize('student'), [
       improvementPlan,
       resume: chosenResume.url,
       resumeSnapshot: chosenResume.snapshot,
+      customResponses: customCheck.responses,
       status: 'pending',
       submittedAt: now
     };
@@ -2058,7 +2082,19 @@ router.post('/:id/interest', auth, authorize('student'), [
       });
       interestRequest = await existingRequest.save();
     } else {
-      interestRequest = await new InterestRequest({ student: req.userId, job: jobId, ...requestFields }).save();
+      try {
+        interestRequest = await new InterestRequest({ student: req.userId, job: jobId, ...requestFields }).save();
+      } catch (saveErr) {
+        // Two submits at once (double tap, two devices): the other one already created the request
+        if (saveErr?.code !== 11000) throw saveErr;
+        const current = await InterestRequest.findOne({ student: req.userId, job: jobId });
+        return res.status(409).json({
+          message: current?.status === 'pending'
+            ? 'Your interest request for this job was already submitted and is waiting for your Campus PoC.'
+            : 'Your interest request for this job was already submitted.',
+          interestRequest: interestService.toStudentInterestRequest(current)
+        });
+      }
     }
 
     // 2) Open the 'interested' application; undo step 1 if this fails so the two never disagree
@@ -2068,6 +2104,7 @@ router.post('/:id/interest', auth, authorize('student'), [
         existingApp.status = 'interested';
         existingApp.resume = chosenResume.url;
         existingApp.resumeSnapshot = chosenResume.snapshot;
+        existingApp.customResponses = customCheck.responses;
         existingApp.feedback = '';
         existingApp.statusComment = '';
         existingApp.statusHistory.push({ status: 'interested', changedAt: now, changedBy: req.userId, comment: 'Interest request submitted again' });
@@ -2079,7 +2116,7 @@ router.post('/:id/interest', auth, authorize('student'), [
           resume: chosenResume.url,
           resumeSnapshot: chosenResume.snapshot,
           coverLetter: '',
-          customResponses: [],
+          customResponses: customCheck.responses,
           applicationType: 'interest',
           status: 'interested',
           statusHistory: [{ status: 'interested', changedAt: now, changedBy: req.userId, comment: 'Interest request submitted' }]
@@ -2257,6 +2294,15 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
         message: 'Cannot approve interest request: Job application deadline has already passed.'
       });
     }
+    if (status === 'approved' && !OPEN_JOB_STATUSES.includes(request.job?.status)) {
+      // Requests left pending on a job that already finished (before closing did this itself)
+      await interestService.closeInterestRequestsForJob(request.job);
+      return res.status(400).json({
+        message: request.job?.status === 'on_hold'
+          ? 'Cannot approve interest request: this job is on hold. You can approve it once the job reopens.'
+          : 'Cannot approve interest request: this job is no longer accepting applications.'
+      });
+    }
 
     // Campus PoC can only review their campus students
     if (req.user.role === 'campus_poc') {
@@ -2267,6 +2313,17 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
       if (!request.student?.campus || !uniqueCampusIds.includes(request.student.campus.toString())) {
         return res.status(403).json({ message: 'Not authorized to review this request' });
       }
+    }
+
+    // The student's application for this job, whatever its state. If staff already moved it on
+    // (rejected, withdrawn, shortlisted, ...), approving would overwrite that: refuse, and bring the
+    // request in step with the application instead of leaving it pending.
+    const existingApp = await Application.findOne({ student: request.student._id, job: request.job._id });
+    if (status === 'approved' && existingApp && existingApp.status !== 'interested') {
+      await interestService.syncInterestRequestWithApplication(existingApp, null, existingApp.feedback || existingApp.statusComment);
+      return res.status(409).json({
+        message: `Cannot approve: the student's application for this job is already "${existingApp.status.replace(/_/g, ' ')}". The request has been updated to match; please refresh.`
+      });
     }
 
     // Claim the request atomically so two reviewers cannot both decide it
@@ -2291,20 +2348,18 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
     let applicationId = null;
     try {
       if (status === 'approved') {
-        let app = await Application.findOne({
-          student: request.student._id,
-          job: request.job._id,
-          applicationType: 'interest',
-          status: 'interested'
-        });
+        let app = existingApp;
         if (!app) {
           app = new Application({
             student: request.student._id,
             job: request.job._id,
             coverLetter: '',
-            customResponses: [],
+            customResponses: request.customResponses || [],
             statusHistory: []
           });
+        }
+        if ((!app.customResponses || app.customResponses.length === 0) && request.customResponses?.length) {
+          app.customResponses = request.customResponses;
         }
         app.applicationType = 'regular';
         app.status = 'applied';
@@ -2335,6 +2390,9 @@ router.patch('/interest-requests/:requestId', auth, authorize('campus_poc', 'coo
         { _id: request._id },
         { $set: { status: 'pending' }, $unset: { reviewedBy: 1, reviewedByName: 1, reviewedAt: 1, reviewNotes: 1, rejectionReason: 1, applicationCreated: 1 } }
       );
+      if (err?.code === 11000) {
+        return res.status(409).json({ message: 'The student\'s application for this job changed while you were reviewing. The request is still pending; please refresh and try again.' });
+      }
       return res.status(500).json({ message: 'Could not update the student\'s application. The request is still pending; please try again.' });
     }
 

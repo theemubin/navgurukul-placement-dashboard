@@ -21,7 +21,7 @@ const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
 const { formatDisplayDate } = require('../utils/dateFormat');
 const InterestRequest = require('../models/InterestRequest');
 const { normalizeApplicationStatus, invalidStatusMessage, STATUSES_REQUIRING_NOTE } = require('../constants/applicationStatuses');
-const { resolveStudentResume, isReusableApplication, notifyPocsOfWithdrawal, describeApplicationStatus } = require('../services/interestRequestService');
+const { resolveStudentResume, isReusableApplication, notifyPocsOfWithdrawal, describeApplicationStatus, syncInterestRequestWithApplication, withdrawInterestRequestForApplication, getJobCoordinatorIds } = require('../services/interestRequestService');
 
 const TERMINAL_APPLICATION_STATUSES = ['selected', 'rejected', 'withdrawn', 'offered', 'filled'];
 const PLACEMENT_OUTCOME_STATUSES = ['selected', 'offered', 'filled'];
@@ -727,10 +727,10 @@ router.post('/', auth, authorize('student'), [
     await invalidateCache(['cache:analytics:*']);
     await syncJobAnnouncementsSafely(req.userId, { jobIds: [jobId] });
 
-    // Notify coordinators
-    const coordinators = await User.find({ role: 'coordinator', isActive: true });
-    const notifications = coordinators.map(coordinator => ({
-      recipient: coordinator._id,
+    // Notify the job's coordinator (all active coordinators when none is assigned), as interest approval does
+    const coordinatorIds = await getJobCoordinatorIds(job);
+    const notifications = coordinatorIds.map(recipient => ({
+      recipient,
       type: 'application_update',
       title: 'New Application',
       message: `${student.firstName} ${student.lastName} has applied for ${job.title} at ${job.company.name}`,
@@ -833,6 +833,7 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
     // This save was dropped in an earlier refactor, so status changes from the coordinator's
     // Applications page were reported as saved but never stored.
     await application.save();
+    await syncInterestRequestWithApplication(application, req.userId, note);
 
     // Update placement count if selected or filled
     if (status === 'selected' || status === 'filled') {
@@ -1171,19 +1172,15 @@ router.put('/:id/withdraw', auth, authorize('student'), async (req, res) => {
       return res.status(400).json({ message: 'Cannot withdraw this application' });
     }
 
-    const wasPendingInterest = application.applicationType === 'interest' && application.status === 'interested';
     const now = new Date();
     application.status = 'withdrawn';
     application.statusHistory.push({ status: 'withdrawn', changedAt: now, changedBy: req.userId, comment: 'Withdrawn by student' });
     await application.save();
 
-    // Withdrawing a pending interest also withdraws the request, so the PoC cannot approve it afterwards
-    if (wasPendingInterest) {
-      const request = await InterestRequest.findOneAndUpdate(
-        { student: req.userId, job: application.job, status: 'pending' },
-        { $set: { status: 'withdrawn', withdrawnAt: now } },
-        { new: true }
-      );
+    // Withdraw the interest request behind it too: a pending one so the PoC cannot approve it afterwards,
+    // an approved one so the student can show interest again (as re-applying after a withdrawal is allowed)
+    {
+      const request = await withdrawInterestRequestForApplication(application, now);
       if (request) {
         try {
           const [student, job] = await Promise.all([

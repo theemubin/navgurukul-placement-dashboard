@@ -290,6 +290,171 @@ const section = (t) => say(`\n${t}`);
   res = await request(app).get(`/api/jobs/${job._id}/interest-requests`).set(as(poc));
   check('unused per-job list route is gone', res.status === 404, `status ${res.status}`);
 
+  // ---------- Job closed / on hold while a request is pending ----------
+  const freshRequest = async (fields = {}) => {
+    const j = await mkJob({ title: `Role ${Math.random().toString(36).slice(2, 7)}`, ...fields });
+    const r = await submit(j._id, { reason: REASON, resume: RESUME_A });
+    if (r.status !== 201) say(`      (submit for ${j.title} failed: ${r.status} ${r.body.message})`);
+    return { j, reqDoc: await InterestRequest.findOne({ student: student._id, job: j._id }) };
+  };
+  const reqFor = (jobId) => InterestRequest.findOne({ student: student._id, job: jobId });
+
+  section('Job cancelled while a request is pending (bug 1)');
+  {
+    const { j, reqDoc } = await freshRequest();
+    res = await request(app).patch(`/api/jobs/${j._id}/status`).set(as(coordinator)).send({ status: 'closed', notes: 'Company froze hiring' });
+    check('job cancelled', res.status === 200, `status ${res.status} ${res.body.message}`);
+    const r = await reqFor(j._id);
+    const a = await getApp(j._id);
+    check('pending request is closed with the cancel note', r.status === 'rejected' && r.rejectionReason === 'Job cancelled: Company froze hiring', `${r.status} ${r.rejectionReason}`);
+    check('interested application is rejected', a.status === 'rejected');
+    res = await review(reqDoc._id, poc, { status: 'approved' });
+    check('PoC approve afterwards gives 409, not 500', res.status === 409, `status ${res.status}`);
+    const expiredNow = await interestService.expirePastDeadlineInterestRequests(j._id);
+    check('scheduler does not re-reject it with the deadline reason', expiredNow === 0 && (await reqFor(j._id)).rejectionReason.startsWith('Job cancelled'));
+  }
+
+  section('Job filled via PUT while a request is pending (bug 1)');
+  {
+    const { j } = await freshRequest();
+    res = await request(app).put(`/api/jobs/${j._id}`).set(as(coordinator)).send({ status: 'filled' });
+    check('job moved to filled', res.status === 200, `status ${res.status} ${res.body.message}`);
+    const r = await reqFor(j._id);
+    const a = await getApp(j._id);
+    check('request closed with a "job closed" reason', r.status === 'rejected' && /^Job closed/.test(r.rejectionReason) && /filled/.test(r.rejectionReason), r.rejectionReason);
+    check('application rejected with the same reason', a.status === 'rejected' && a.feedback === r.rejectionReason);
+    note = await lastNote(student._id, 'interest_rejected');
+    check('student told the request closed because the job closed', /job was closed/i.test(note?.message || ''), note?.message);
+    check('label: "Closed (job closed before PoC review)"', (await label(j._id)) === 'Closed (job closed before PoC review)', await label(j._id));
+  }
+
+  section('Job on hold: request stays pending, approval blocked (bugs 1, 3)');
+  {
+    const { j, reqDoc } = await freshRequest();
+    res = await request(app).patch(`/api/jobs/${j._id}/status`).set(as(coordinator)).send({ status: 'on_hold' });
+    check('job put on hold', res.status === 200, `status ${res.status} ${res.body.message}`);
+    check('request still pending', (await reqFor(j._id)).status === 'pending');
+    res = await review(reqDoc._id, poc, { status: 'approved' });
+    check('approval refused while on hold, with a clear message', res.status === 400 && /on hold/i.test(res.body.message), `${res.status} ${res.body.message}`);
+    check('request still pending after refused approval', (await reqFor(j._id)).status === 'pending');
+    await Job.updateOne({ _id: j._id }, { status: 'application_stage' });
+    res = await review(reqDoc._id, poc, { status: 'approved' });
+    check('approval works once the job reopens', res.status === 200, `status ${res.status} ${res.body.message}`);
+  }
+
+  section('Legacy: request pending on a job that already finished (bug 3)');
+  {
+    const { j, reqDoc } = await freshRequest();
+    await Job.updateOne({ _id: j._id }, { status: 'closed_no_selection' });
+    res = await review(reqDoc._id, poc, { status: 'approved' });
+    check('approval refused for a finished job', res.status === 400 && /no longer accepting/i.test(res.body.message), `${res.status} ${res.body.message}`);
+    check('...and the orphaned request is closed', (await reqFor(j._id)).status === 'rejected');
+  }
+
+  section('Approve when the application was already changed (bug 2 fallback)');
+  {
+    const { j, reqDoc } = await freshRequest();
+    await Application.updateOne({ student: student._id, job: j._id }, { status: 'rejected', feedback: 'Company said no' });
+    res = await review(reqDoc._id, poc, { status: 'approved' });
+    check('approval gives a clear 409 instead of 500', res.status === 409 && /already "rejected"/.test(res.body.message), `${res.status} ${res.body.message}`);
+    const r = await reqFor(j._id);
+    check('request brought in step (rejected with the application\'s reason)', r.status === 'rejected' && r.rejectionReason === 'Company said no', `${r.status} ${r.rejectionReason}`);
+    check('application not overwritten', (await getApp(j._id)).status === 'rejected');
+  }
+
+  section('Coordinator changes an interested application directly (bug 2)');
+  {
+    const { j } = await freshRequest();
+    const a = await getApp(j._id);
+    res = await request(app).put(`/api/applications/${a._id}/status`).set(as(coordinator)).send({ status: 'rejected', comment: 'Not enough SQL' });
+    check('coordinator rejection accepted', res.status === 200, `status ${res.status} ${res.body.message}`);
+    const r = await reqFor(j._id);
+    check('request rejected with the coordinator note', r.status === 'rejected' && r.rejectionReason === 'Not enough SQL' && r.reviewedByName === 'Cora Coord', `${r.status} ${r.rejectionReason} ${r.reviewedByName}`);
+    check('application becomes a regular rejection (label no longer says PoC)', (await getApp(j._id)).applicationType === 'regular' && (await label(j._id)) === 'rejected', await label(j._id));
+  }
+  {
+    const { j } = await freshRequest();
+    const a = await getApp(j._id);
+    res = await request(app).put(`/api/applications/${a._id}/status`).set(as(coordinator)).send({ status: 'shortlisted' });
+    check('coordinator shortlist accepted', res.status === 200, `status ${res.status} ${res.body.message}`);
+    const r = await reqFor(j._id);
+    check('request approved and linked to the application', r.status === 'approved' && String(r.applicationCreated) === String(a._id));
+    check('application is now regular', (await getApp(j._id)).applicationType === 'regular');
+  }
+  {
+    const { j } = await freshRequest();
+    const a = await getApp(j._id);
+    res = await request(app).post(`/api/jobs/${j._id}/bulk-update`).set(as(coordinator))
+      .send({ applicationIds: [String(a._id)], action: 'set_status', status: 'rejected', generalFeedback: 'Bulk: profile mismatch' });
+    check('bulk rejection accepted', res.status === 200 && res.body.updated === 1, `status ${res.status} ${JSON.stringify(res.body)}`);
+    const r = await reqFor(j._id);
+    check('bulk update rejects the request with the note', r.status === 'rejected' && r.rejectionReason === 'Bulk: profile mismatch', `${r.status} ${r.rejectionReason}`);
+  }
+
+  section('Mandatory custom requirements on Show Interest (bug 4)');
+  {
+    const j = await mkJob({ title: 'Field role', customRequirements: [
+      { requirement: 'Willing to relocate', isMandatory: true },
+      { requirement: 'Has a laptop', isMandatory: false }
+    ] });
+    res = await submit(j._id, { reason: REASON, resume: RESUME_A });
+    check('interest without the mandatory confirmation is refused', res.status === 400 && /Willing to relocate/.test(res.body.message), `${res.status} ${res.body.message}`);
+    res = await submit(j._id, { reason: REASON, resume: RESUME_A, customResponses: [{ requirement: 'Willing to relocate', response: true, isMandatory: true }] });
+    check('interest with the confirmation is accepted', res.status === 201, `${res.status} ${res.body.message}`);
+    const r = await reqFor(j._id);
+    const a = await getApp(j._id);
+    check('request stores the answers', r.customResponses?.length === 2 && r.customResponses.find(c => c.requirement === 'Willing to relocate')?.response === true);
+    check('application stores the answers', a.customResponses?.find(c => c.requirement === 'Willing to relocate')?.response === true);
+    res = await review(r._id, poc, { status: 'approved' });
+    const approved = await getApp(j._id);
+    check('approved application keeps the answers', res.status === 200 && approved.status === 'applied' && approved.customResponses?.find(c => c.requirement === 'Willing to relocate')?.response === true);
+
+    // ---------- Withdraw after approval (bug 5) ----------
+    section('Withdraw after approval, then show interest again (bug 5)');
+    res = await request(app).put(`/api/applications/${approved._id}/withdraw`).set(as(student));
+    check('withdraw of the approved application accepted', res.status === 200, `status ${res.status}`);
+    check('request is withdrawn, not left approved', (await reqFor(j._id)).status === 'withdrawn');
+    res = await submit(j._id, { reason: REASON_2, resume: RESUME_B, customResponses: [{ requirement: 'Willing to relocate', response: true }] });
+    check('student can show interest again', res.status === 201, `${res.status} ${res.body.message}`);
+    check('same application reused, back to interested', (await getApp(j._id)).status === 'interested' && (await Application.countDocuments({ student: student._id, job: j._id })) === 1);
+  }
+
+  section('Two submits at once (bug 7)');
+  {
+    const j = await mkJob({ title: 'Race role' });
+    const results = await Promise.all([
+      submit(j._id, { reason: REASON, resume: RESUME_A }),
+      submit(j._id, { reason: REASON, resume: RESUME_A })
+    ]);
+    const codes = results.map(r => r.status).sort();
+    check('exactly one submit wins and none returns 500', codes.filter(c => c === 201).length === 1 && codes.every(c => [201, 400, 409].includes(c)), codes.join(','));
+    check('only one request and one application exist', (await InterestRequest.countDocuments({ job: j._id })) === 1 && (await Application.countDocuments({ job: j._id })) === 1);
+  }
+  {
+    // Force the duplicate-key path directly: the request appears between the check and the save
+    const j = await mkJob({ title: 'Race role 2' });
+    const realFindOne = InterestRequest.findOne.bind(InterestRequest);
+    let first = true;
+    InterestRequest.findOne = function (...args) {
+      if (first) { first = false; return { then: (ok) => ok(null) }; }
+      return realFindOne(...args);
+    };
+    await InterestRequest.create({ student: student._id, job: j._id, reason: REASON, matchDetails: { overallPercentage: 10 } });
+    res = await submit(j._id, { reason: REASON, resume: RESUME_A });
+    InterestRequest.findOne = realFindOne;
+    check('duplicate-key on save returns 409 with the existing request', res.status === 409 && res.body.interestRequest?.status === 'pending', `${res.status} ${res.body.message}`);
+  }
+
+  section('Direct apply notifies the job coordinator only (minor)');
+  {
+    const otherCoord = await mkUser({ email: 'coord2@test.local', role: 'coordinator', firstName: 'Ola', lastName: 'Other' });
+    const j = await mkJob({ title: 'Direct role', eligibility: { readinessRequirement: 'no' } });
+    res = await request(app).post('/api/applications').set(as(student)).send({ jobId: j._id, resume: RESUME_A });
+    check('apply succeeds', res.status === 201, `${res.status} ${res.body.message}`);
+    check('job coordinator is notified', !!(await Notification.findOne({ recipient: coordinator._id, title: 'New Application', 'relatedEntity.id': res.body.application?._id })));
+    check('other coordinators are not', !(await Notification.findOne({ recipient: otherCoord._id, title: 'New Application' })));
+  }
+
   await mongoose.disconnect();
   await mongo.stop();
   say(`\n${passed} passed, ${failed} failed`);

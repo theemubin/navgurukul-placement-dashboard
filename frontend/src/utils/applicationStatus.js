@@ -14,9 +14,11 @@ export const getApplicationStatusInfo = (app) => {
     if (status === 'rejected') {
       const lastReject = [...history].reverse().find(h => h.status === 'rejected');
       const text = `${app.feedback || ''} ${lastReject?.comment || ''}`;
-      return /before deadline/i.test(text)
-        ? { key: 'poc_deadline', label: 'Not approved by PoC (deadline passed)', tone: 'red' }
-        : { key: 'poc_rejected', label: 'Rejected by PoC', tone: 'red' };
+      if (/before deadline/i.test(text)) return { key: 'poc_deadline', label: 'Not approved by PoC (deadline passed)', tone: 'red' };
+      if (/^Job (closed|cancelled)\b/i.test((app.feedback || lastReject?.comment || '').trim())) {
+        return { key: 'interest_job_closed', label: 'Closed (job closed before PoC review)', tone: 'gray' };
+      }
+      return { key: 'poc_rejected', label: 'Rejected by PoC', tone: 'red' };
     }
   }
 

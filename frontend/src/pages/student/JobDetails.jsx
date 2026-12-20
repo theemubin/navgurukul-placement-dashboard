@@ -12,6 +12,7 @@ import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 
 import { formatDisplayDate, formatDisplayDateTime } from '../../utils/dateFormat';
+import { jobClosedLabel } from '../../utils/jobStatus';
 // Match Percentage Circle Component
 const MatchCircle = ({ percentage }) => {
   const radius = 40;
@@ -247,16 +248,65 @@ const JobDetails = () => {
     }
   };
 
+  // Yes/No custom requirements of the job, shown in both the Apply and the Show Interest forms
+  const hasMissingMandatory = () => (job?.customRequirements || []).some((req, index) => req.isMandatory && !customResponses[index]);
+  const buildCustomResponses = () => job?.customRequirements?.map((req, index) => ({
+    requirement: req.requirement,
+    response: customResponses[index] || false,
+    isMandatory: req.isMandatory
+  })) || [];
+  const renderCustomRequirements = () => {
+    if (!job?.customRequirements?.length) return null;
+    return (
+      <div className="mb-4 p-4 bg-gray-50 rounded-lg">
+        <h4 className="font-medium text-gray-800 mb-3">Please confirm the following:</h4>
+        <div className="space-y-3">
+          {job.customRequirements.map((req, index) => (
+            <div key={index}
+              className="flex items-start gap-3 group cursor-pointer"
+              onClick={() => setCustomResponses(prev => ({
+                ...prev,
+                [index]: !prev[index]
+              }))}
+            >
+              <div className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded border flex items-center justify-center transition-colors duration-200 ease-in-out ${customResponses[index]
+                ? 'bg-blue-600 border-blue-600'
+                : 'bg-white border-gray-300 group-hover:border-blue-500'
+                }`}>
+                {customResponses[index] && (
+                  <Check className="w-3.5 h-3.5 text-white" strokeWidth={3} />
+                )}
+              </div>
+
+              <input
+                type="checkbox"
+                id={`req-${index}`}
+                checked={customResponses[index] || false}
+                onChange={() => { }} // Handled by parent div
+                className="hidden"
+              />
+              <label
+                htmlFor={`req-${index}`}
+                className="text-sm text-gray-700 cursor-pointer select-none"
+              >
+                {req.requirement}
+                {req.isMandatory && <span className="text-red-500 ml-1">*</span>}
+              </label>
+            </div>
+          ))}
+        </div>
+        {job.customRequirements.some(r => r.isMandatory) && (
+          <p className="text-xs text-gray-500 mt-2">* Required fields must be checked to apply</p>
+        )}
+      </div>
+    );
+  };
+
   const handleApply = async () => {
     // Check mandatory custom requirements
-    if (job.customRequirements?.length > 0) {
-      const missingMandatory = job.customRequirements.some((req, index) =>
-        req.isMandatory && !customResponses[index]
-      );
-      if (missingMandatory) {
-        toast.error('Please confirm all required fields');
-        return;
-      }
+    if (hasMissingMandatory()) {
+      toast.error('Please confirm all required fields');
+      return;
     }
 
     setApplying(true);
@@ -264,11 +314,7 @@ const JobDetails = () => {
       // Include custom responses in the application
       const applicationData = {
         coverLetter,
-        customResponses: job.customRequirements?.map((req, index) => ({
-          requirement: req.requirement,
-          response: customResponses[index] || false,
-          isMandatory: req.isMandatory
-        })) || []
+        customResponses: buildCustomResponses()
       };
       await applicationAPI.apply(id, applicationData.coverLetter, applicationData.customResponses, 'regular', selectedResume);
       toast.success('Application submitted successfully!');
@@ -303,6 +349,10 @@ const JobDetails = () => {
       toast.error('Please provide a detailed reason (at least 50 characters)');
       return;
     }
+    if (hasMissingMandatory()) {
+      toast.error('Please confirm all required fields');
+      return;
+    }
 
     // Automatically collect missing skills and eligibility criteria as acknowledged gaps
     const gaps = [];
@@ -323,7 +373,8 @@ const JobDetails = () => {
         reason: interestForm.reason,
         acknowledgedGaps: gaps,
         improvementPlan: interestForm.improvementPlan,
-        resume: selectedResume
+        resume: selectedResume,
+        customResponses: buildCustomResponses()
       });
       toast.success('Interest request submitted! Your Campus PoC will review it.');
       setInterestRequest({
@@ -332,7 +383,15 @@ const JobDetails = () => {
         attempts: response.data?.interestRequest?.previousAttempts?.length + 1 || 1
       });
       setShowInterestModal(false);
+      setCustomResponses({});
     } catch (error) {
+      // 409: another submit (double tap, other device) already created the request
+      if (error.response?.status === 409 && error.response?.data?.interestRequest) {
+        setInterestRequest(error.response.data.interestRequest);
+        setShowInterestModal(false);
+        toast.success(error.response.data.message);
+        return;
+      }
       toast.error(error.response?.data?.message || 'Error submitting interest request');
     } finally {
       setSubmittingInterest(false);
@@ -567,6 +626,12 @@ const JobDetails = () => {
                 <div className="flex items-center gap-2 text-green-600 bg-green-50 px-4 py-2 rounded-xl border border-green-100">
                   <CheckCircle className="w-5 h-5" />
                   <span className="font-bold">Already Applied</span>
+                </div>
+              ) : jobClosedLabel(job) ? (
+                <div className={`flex items-center gap-2 px-4 py-2 rounded-xl border ${job.status === 'on_hold' ? 'text-amber-700 bg-amber-50 border-amber-100' : 'text-gray-600 bg-gray-50 border-gray-200'}`}>
+                  <AlertCircle className="w-5 h-5" />
+                  <span className="font-bold">{jobClosedLabel(job)}</span>
+                  <span className="text-xs">{job.status === 'on_hold' ? 'Hiring is paused; you cannot apply right now.' : 'Not accepting applications.'}</span>
                 </div>
               ) : isDeadlinePassed ? (
                 <div className="flex items-center gap-2 text-red-500 bg-red-50 px-4 py-2 rounded-xl border border-red-100">
@@ -1252,49 +1317,7 @@ const JobDetails = () => {
             </p>
 
             {/* Custom Requirements - Yes/No Questions */}
-            {job.customRequirements?.length > 0 && (
-              <div className="mb-4 p-4 bg-gray-50 rounded-lg">
-                <h4 className="font-medium text-gray-800 mb-3">Please confirm the following:</h4>
-                <div className="space-y-3">
-                  {job.customRequirements.map((req, index) => (
-                    <div key={index}
-                      className="flex items-start gap-3 group cursor-pointer"
-                      onClick={() => setCustomResponses(prev => ({
-                        ...prev,
-                        [index]: !prev[index]
-                      }))}
-                    >
-                      <div className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded border flex items-center justify-center transition-colors duration-200 ease-in-out ${customResponses[index]
-                        ? 'bg-blue-600 border-blue-600'
-                        : 'bg-white border-gray-300 group-hover:border-blue-500'
-                        }`}>
-                        {customResponses[index] && (
-                          <Check className="w-3.5 h-3.5 text-white" strokeWidth={3} />
-                        )}
-                      </div>
-
-                      <input
-                        type="checkbox"
-                        id={`req-${index}`}
-                        checked={customResponses[index] || false}
-                        onChange={() => { }} // Handled by parent div
-                        className="hidden"
-                      />
-                      <label
-                        htmlFor={`req-${index}`}
-                        className="text-sm text-gray-700 cursor-pointer select-none"
-                      >
-                        {req.requirement}
-                        {req.isMandatory && <span className="text-red-500 ml-1">*</span>}
-                      </label>
-                    </div>
-                  ))}
-                </div>
-                {job.customRequirements.some(r => r.isMandatory) && (
-                  <p className="text-xs text-gray-500 mt-2">* Required fields must be checked to apply</p>
-                )}
-              </div>
-            )}
+            {renderCustomRequirements()}
 
             {/* Resume Selection */}
             <div className="mb-4">
@@ -1402,7 +1425,7 @@ const JobDetails = () => {
               <button
                 onClick={handleApply}
                 className="btn btn-primary"
-                disabled={applying || !selectedResume || (job.customRequirements?.some(r => r.isMandatory && !customResponses[job.customRequirements.indexOf(r)]))}
+                disabled={applying || !selectedResume || hasMissingMandatory()}
               >
                 {applying ? 'Submitting...' : 'Submit Application'}
               </button>
@@ -1533,6 +1556,8 @@ const JobDetails = () => {
               )}
             </div>
 
+            {renderCustomRequirements()}
+
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -1575,7 +1600,7 @@ const JobDetails = () => {
               <button
                 onClick={handleSubmitInterest}
                 className="btn bg-orange-500 hover:bg-orange-600 text-white flex items-center gap-2"
-                disabled={submittingInterest || interestForm.reason.length < 50 || !selectedResume}
+                disabled={submittingInterest || interestForm.reason.length < 50 || !selectedResume || hasMissingMandatory()}
               >
                 {submittingInterest ? (
                   <>
