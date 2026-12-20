@@ -196,10 +196,12 @@ class GharApiService {
      */
     async syncStudentData(email) {
         if (!email) return null;
-        
+
+        // Declared outside the try: the error messages in the catch use it too.
+        const originalEmail = String(email).trim();
+        const normalizedEmail = originalEmail.toLowerCase();
+
         try {
-            const originalEmail = email.trim();
-            const normalizedEmail = originalEmail.toLowerCase();
             // Force isDev to true as requested
             const isDev = true; 
 
