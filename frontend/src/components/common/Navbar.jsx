@@ -2,14 +2,16 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { notificationAPI } from '../../services/api';
-import { Menu, Bell, LogOut, ChevronDown, User, MessageCircle, Heart, ShieldCheck, Sparkles } from 'lucide-react';
+import { Menu, Bell, LogOut, ChevronDown, User, MessageCircle, Heart, ShieldCheck, Sparkles, Smartphone } from 'lucide-react';
 import { useWhatsNew } from '../../context/WhatsNewContext';
 import { getNotificationUrl } from '../../utils/notificationUtils';
 import RoleRequestModal from './RoleRequestModal';
 import SystemStatusDot from './SystemStatusDot';
 
+import useAppDownload from '../../hooks/useAppDownload';
 import { formatDisplayDate } from '../../utils/dateFormat';
 const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
+  const appDownloadUrl = useAppDownload();
   const { user, logout } = useAuth();
   const { unseenCount: whatsNewCount } = useWhatsNew();
   const navigate = useNavigate();
@@ -249,6 +251,17 @@ const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
                       <User className="w-4 h-4" />
                       <span>My Profile</span>
                     </Link>
+                  )}
+                  {user?.role === 'student' && appDownloadUrl && (
+                    <a
+                      href={appDownloadUrl}
+                      rel="noopener noreferrer"
+                      onClick={() => setShowDropdown(false)}
+                      className="flex items-center gap-3 px-4 py-2.5 text-sm font-bold text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 rounded-xl transition-colors"
+                    >
+                      <Smartphone className="w-4 h-4" />
+                      <span>Get the Android app</span>
+                    </a>
                   )}
                   <button
                     onClick={() => {

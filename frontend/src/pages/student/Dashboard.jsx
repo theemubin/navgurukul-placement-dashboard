@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import JobAnnouncements from './JobAnnouncements';
+import GetAppCard from '../../components/student/GetAppCard';
 
 const StudentDashboard = () => {
   const [stats, setStats] = useState(null);
@@ -199,6 +200,8 @@ const StudentDashboard = () => {
           </Link>
         </div>
       </div>
+
+      <GetAppCard />
 
       <JobAnnouncements />
 
