@@ -116,7 +116,8 @@ const CoordinatorJobs = () => {
   const fetchApplicantsForJob = async (jobId) => {
     setModalApplicantsLoading(true);
     try {
-      const res = await applicationAPI.getApplications({
+      // All pages: a job can have more than 100 applicants in triage
+      const res = await applicationAPI.getAllApplications({
         job: jobId,
         status: 'applied,application_stage,hr_shortlisting,interviewing,in_progress,shortlisted',
         summary: 'triage',

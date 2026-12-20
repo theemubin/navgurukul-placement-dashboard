@@ -13,6 +13,7 @@ const cacheService = require('../services/redisCacheService');
 const fs = require('fs');
 const { getSchoolQueryValues } = require('../utils/schoolEligibility');
 const { formatDisplayDate } = require('../utils/dateFormat');
+const { isInProgressApplicationStatus, applicationStatusBucket, toStudentApplicationView } = require('../utils/applicationStatus');
 
 // Helper to get all campus IDs a POC is authorized to manage
 const getPOCManagedCampusIds = (user) => {
@@ -745,15 +746,17 @@ router.get('/student', auth, authorize('student'), async (req, res) => {
 
         const stats = {
           totalApplications: applications.length,
-          inProgress: applications.filter(a => ['applied', 'shortlisted', 'in_progress', 'interviewing'].includes(a.status)).length,
+          inProgress: applications.filter(a => isInProgressApplicationStatus(a.status)).length,
           selected: applications.filter(a => a.status === 'selected').length,
           rejected: applications.filter(a => a.status === 'rejected').length,
           interested: applications.filter(a => a.status === 'interested').length
         };
 
+        // Staff-only fields (intervention notes, PoC recommendation, changedBy) are not for students.
         const recentApplications = applications
           .sort((a, b) => b.createdAt - a.createdAt)
-          .slice(0, 5);
+          .slice(0, 5)
+          .map(toStudentApplicationView);
 
         return { stats, recentApplications };
       },
@@ -1414,7 +1417,9 @@ router.get('/campus-poc/eligible-jobs', auth, authorize('campus_poc'), cacheMidd
       }
       const jobStats = applicationsByJob.get(jobId);
       jobStats.total += count;
-      jobStats.statusCounts[status] = count;
+      // Bucketed so triage statuses (hr_shortlisting, application_stage, interviewing) count as in progress
+      const bucket = applicationStatusBucket(status);
+      jobStats.statusCounts[bucket] = (jobStats.statusCounts[bucket] || 0) + count;
     });
 
     const jobsWithStats = jobs.map((job) => {
@@ -1558,7 +1563,9 @@ router.get('/campus-poc/company-tracking', auth, authorize('campus_poc'), cacheM
       }
 
       companyMap[companyName].totalApplications++;
-      companyMap[companyName].statusCounts[app.status]++;
+      const statusBucket = applicationStatusBucket(app.status);
+      const companyCounts = companyMap[companyName].statusCounts;
+      companyCounts[statusBucket] = (companyCounts[statusBucket] || 0) + 1;
 
       // Group by job within company
       const jobTitle = app.job?.title || 'Unknown';
@@ -1731,7 +1738,8 @@ router.get('/campus-poc/school-tracking', auth, authorize('campus_poc', 'coordin
       const jobReady100At = reached100 ? (readiness?.jobReady100At || readiness?.updatedAt || null) : null;
 
       const placed = studentApps.some(a => a.status === 'selected');
-      const inProgress = studentApps.some(a => ['applied', 'shortlisted', 'in_progress'].includes(a.status));
+      const inProgress = studentApps.some(a => isInProgressApplicationStatus(a.status));
+      const hasRejection = studentApps.some(a => a.status === 'rejected');
 
       const studentSummary = {
         studentId: student._id,
@@ -1743,7 +1751,8 @@ router.get('/campus-poc/school-tracking', auth, authorize('campus_poc', 'coordin
         reached100,
         jobReady30At,
         jobReady100At,
-        status: placed ? 'placed' : (inProgress ? 'in_progress' : (studentApps.length > 0 ? 'rejected' : 'not_applied'))
+        // Only a real rejection makes a student "rejected"; withdrawn / interest-only students are not.
+        status: placed ? 'placed' : (inProgress ? 'in_progress' : (hasRejection ? 'rejected' : 'not_applied'))
       };
 
       if (!liteSummary) {
@@ -1765,7 +1774,7 @@ router.get('/campus-poc/school-tracking', auth, authorize('campus_poc', 'coordin
       if (reached100) schoolMap[school].jobReady100Count++;
       if (placed) schoolMap[school].placed++;
       else if (inProgress) schoolMap[school].inProgress++;
-      else if (studentApps.some(a => a.status === 'rejected')) schoolMap[school].rejected++;
+      else if (hasRejection) schoolMap[school].rejected++;
     });
 
     // Convert to array and filter out empty schools
@@ -1887,7 +1896,7 @@ router.get('/campus-poc/student-summary', auth, authorize('campus_poc'), cacheMi
     const studentSummaries = students.map(student => {
       const studentApps = applicationsByStudentId.get(String(student._id)) || [];
       const selectedApp = studentApps.find(a => a.status === 'selected');
-      const inProgressApps = studentApps.filter(a => ['applied', 'shortlisted', 'in_progress'].includes(a.status));
+      const inProgressApps = studentApps.filter(a => isInProgressApplicationStatus(a.status));
 
       // Student's own status: Ghar-synced value wins over the local profile
       // (the resolvedProfile virtual is not available on lean() documents).
@@ -1897,7 +1906,7 @@ router.get('/campus-poc/student-summary', auth, authorize('campus_poc'), cacheMi
       let placementStatus = 'not_applied';
       if (selectedApp || studentGroup === 'placed') placementStatus = 'placed';
       else if (inProgressApps.length > 0) placementStatus = 'in_progress';
-      else if (studentApps.length > 0) placementStatus = 'rejected';
+      else if (studentApps.some(a => a.status === 'rejected')) placementStatus = 'rejected';
 
       return {
         studentId: student._id,
@@ -2044,7 +2053,7 @@ router.get('/campus-poc/cycle-stats', auth, authorize('campus_poc'), cacheMiddle
         applicationsByStudentId.get(String(student._id)) || []
       );
       const placed = cycleApplications.filter(a => a.status === 'selected').length;
-      const inProgress = cycleApplications.filter(a => ['applied', 'shortlisted', 'in_progress'].includes(a.status)).length;
+      const inProgress = cycleApplications.filter(a => isInProgressApplicationStatus(a.status)).length;
 
       return {
         cycleId: cycle._id,

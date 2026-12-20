@@ -56,7 +56,8 @@ const STUDENT_STATUS_FILTER_VARIANTS = {
   InActive: ['In active', 'Inactive']
 };
 
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const { escapeRegex } = require('../utils/escapeRegex');
+const { toStudentApplicationView } = require('../utils/applicationStatus');
 
 const getStudentStatusFilterValue = (status) => {
   if (typeof status !== 'string' || !status.trim() || status === 'all') return null;
@@ -185,6 +186,7 @@ router.get('/', auth, async (req, res) => {
   try {
     const { job, status, student, page = 1, limit = 20, myLeads, summary, search, daysBucket } = req.query;
     let query = {};
+    let excludedInterestedByDefault = false;
 
     // Debug: log incoming filter params in development to help troubleshoot 304/cache/status issues
     if (process.env.NODE_ENV === 'development') {
@@ -216,12 +218,13 @@ router.get('/', auth, async (req, res) => {
       // By default, exclude 'interested' status applications for coordinators and managers (unless a specific job is queried)
       if ((req.user.role === 'coordinator' || req.user.role === 'manager') && !job) {
         query.status = { $ne: 'interested' };
+        excludedInterestedByDefault = true;
       }
     }
 
     if (search && search.trim()) {
       const searchTerm = search.trim();
-      const searchRegex = new RegExp(searchTerm, 'i');
+      const searchRegex = new RegExp(escapeRegex(searchTerm), 'i');
 
       const [matchedStudents, matchedJobs] = await Promise.all([
         User.find({
@@ -274,26 +277,27 @@ router.get('/', auth, async (req, res) => {
       }
     }
 
-    // Campus POC can only see applications from their allowed campus students (primary and managed)
+    // Campus POC can only see applications from their allowed campus students (primary and managed).
+    // A ?student= filter is kept and narrowed to those students (a student outside their campuses → empty list).
     if (req.user.role === 'campus_poc') {
-      const allowedCampuses = [];
-      if (req.user.campus) allowedCampuses.push(req.user.campus.toString());
-      if (req.user.managedCampuses && req.user.managedCampuses.length > 0) {
-        req.user.managedCampuses.forEach(c => {
-          const cid = c.toString();
-          if (!allowedCampuses.includes(cid)) allowedCampuses.push(cid);
-        });
+      const campusStudentFilter = { role: 'student', campus: { $in: getCampusPocCampusIds(req.user) } };
+      if (student) {
+        if (typeof student !== 'string' || !mongoose.Types.ObjectId.isValid(student)) {
+          return res.json({ applications: [], pagination: { current: parseInt(page), pages: 0, total: 0 } });
+        }
+        campusStudentFilter._id = student;
       }
-      const campusStudents = await User.find({
-        role: 'student',
-        campus: { $in: allowedCampuses }
-      }).select('_id');
+      const campusStudents = await User.find(campusStudentFilter).select('_id');
       query.student = { $in: campusStudents.map(s => s._id) };
     }
 
+    // Students never get staff-only fields (intervention notes, changedBy, PoC recommendation).
+    const viewFor = (applications) => (req.user.role === 'student' ? applications.map(toStudentApplicationView) : applications);
+
     if (summary === 'counts') {
+      // aggregate() does not cast like find(): without this, ?job= / ?student= ids never match.
       const countsByStatus = await Application.aggregate([
-        { $match: query },
+        { $match: Application.find().cast(Application, { ...query }) },
         {
           $group: {
             _id: '$status',
@@ -309,7 +313,15 @@ router.get('/', auth, async (req, res) => {
 
       const total = Object.values(statusMap).reduce((sum, value) => sum + value, 0);
 
+      // byStatus holds the raw status counts (the same values the list filters on). 'interested' is
+      // left out of the default list for staff, so its count comes from a separate query.
+      const byStatus = { ...statusMap };
+      if (excludedInterestedByDefault) {
+        byStatus.interested = await Application.countDocuments({ ...query, status: 'interested' });
+      }
+
       return res.json({
+        byStatus,
         counts: {
           total,
           applied: statusMap.applied || 0,
@@ -341,7 +353,7 @@ router.get('/', auth, async (req, res) => {
       ]);
 
       return res.json({
-        applications,
+        applications: viewFor(applications),
         pagination: {
           current: parseInt(page),
           pages: Math.ceil(total / limit),
@@ -353,8 +365,9 @@ router.get('/', auth, async (req, res) => {
     if (summary === 'lite') {
       const [applications, total] = await Promise.all([
         Application.find(query)
-          .select('student job status applicationType feedback statusComment statusHistory currentRound roundResults createdAt updatedAt')
-          .populate('student', 'firstName lastName email studentProfile.currentSchool studentProfile.currentModule studentProfile.resume')
+          .select('student job status applicationType feedback statusComment statusHistory currentRound roundResults resume resumeSnapshot createdAt updatedAt')
+          // role + the Ghar values let the resolvedProfile virtual (Ghar first) fill school / module.
+          .populate('student', 'firstName lastName email role studentProfile.currentSchool studentProfile.currentModule studentProfile.resume studentProfile.resumeLink studentProfile.externalData.ghar.currentSchool studentProfile.externalData.ghar.currentModule')
           .populate('job', 'title company.name jobType status interviewRounds')
           .skip((page - 1) * limit)
           .limit(parseInt(limit))
@@ -363,7 +376,7 @@ router.get('/', auth, async (req, res) => {
       ]);
 
       return res.json({
-        applications,
+        applications: viewFor(applications),
         pagination: {
           current: parseInt(page),
           pages: Math.ceil(total / limit),
@@ -389,7 +402,7 @@ router.get('/', auth, async (req, res) => {
     ]);
 
     res.json({
-      applications,
+      applications: viewFor(applications),
       pagination: {
         current: parseInt(page),
         pages: Math.ceil(total / limit),
@@ -554,7 +567,7 @@ router.get('/:id', auth, async (req, res) => {
     const application = await Application.findById(req.params.id)
       .populate({
         path: 'student',
-        select: 'firstName lastName email studentProfile campus',
+        select: 'firstName lastName email role phone gender studentProfile campus',
         populate: [
           { path: 'campus', select: 'name' },
           { path: 'studentProfile.skills.skill' }
@@ -569,9 +582,20 @@ router.get('/:id', auth, async (req, res) => {
       return res.status(404).json({ message: 'Application not found' });
     }
 
-    // Students can only view their own applications
-    if (req.user.role === 'student' && application.student._id.toString() !== req.userId.toString()) {
-      return res.status(403).json({ message: 'Access denied' });
+    // Students can only view their own applications, without staff-only fields
+    if (req.user.role === 'student') {
+      if (application.student?._id?.toString() !== req.userId.toString()) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
+      return res.json(toStudentApplicationView(application));
+    }
+
+    // Campus PoCs only see applications of students on their own / managed campuses
+    if (req.user.role === 'campus_poc') {
+      const studentCampus = application.student?.campus?._id || application.student?.campus;
+      if (!studentCampus || !getCampusPocCampusIds(req.user).includes(studentCampus.toString())) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
     }
 
     res.json(application);
@@ -1829,7 +1853,7 @@ router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campu
       if (studentStatus) conditions.push(buildStudentStatusCondition(studentStatus));
 
       if (school) {
-        studentFilter['studentProfile.currentSchool'] = new RegExp(school, 'i');
+        studentFilter['studentProfile.currentSchool'] = new RegExp(escapeRegex(school), 'i');
       }
 
       if (search) {
