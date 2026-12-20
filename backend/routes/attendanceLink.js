@@ -1,0 +1,156 @@
+/**
+ * Attendance app link: when someone signs in to the NavGurukul attendance app (a separate Firebase
+ * project), the app calls POST /api/attendance/link with that person's Firebase ID token. This route
+ * checks the token, finds that one email here, and saves their name, school and campus in the
+ * attendance app's Firestore (users/{email}). It only reads this database: nothing here is changed.
+ *
+ * Off until credentials are configured (the route then answers 503 and the rest of the backend is untouched):
+ *   ATTENDANCE_FIREBASE_SERVICE_ACCOUNT       service-account JSON of the attendance Firebase project, raw or base64
+ *   ATTENDANCE_FIREBASE_SERVICE_ACCOUNT_PATH  or a path to that file (e.g. a Render Secret File)
+ * Optional:
+ *   ATTENDANCE_CENTRE_MAP   campus code=centre id pairs, comma-separated, e.g. "DHARAMSHALA=dharamashala".
+ *                           Without an entry the centre id is the campus code in lower case.
+ *   ATTENDANCE_ACTIVE_STATUSES  statuses counted as at the campus (default: Active,Intern (In Campus))
+ *
+ * Kept apart from FIREBASE_SERVICE_ACCOUNT, which is this dashboard's own project for phone push.
+ */
+const express = require('express');
+const fs = require('fs');
+const User = require('../models/User');
+require('../models/Campus');
+
+const router = express.Router();
+const APP_NAME = 'attendance-link';
+
+let firebaseApp; // undefined = not tried yet, null = not configured
+const firebase = () => {
+  if (firebaseApp !== undefined) return firebaseApp;
+  firebaseApp = null;
+  try {
+    const path = process.env.ATTENDANCE_FIREBASE_SERVICE_ACCOUNT_PATH;
+    const raw = path ? fs.readFileSync(path, 'utf8') : (process.env.ATTENDANCE_FIREBASE_SERVICE_ACCOUNT || '').trim();
+    if (!raw) return null;
+    const json = JSON.parse(raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'));
+    const admin = require('firebase-admin');
+    firebaseApp = admin.apps.find((a) => a && a.name === APP_NAME)
+      || admin.initializeApp({ credential: admin.credential.cert(json) }, APP_NAME);
+    console.log(`🗓️  Attendance link enabled (Firebase project: ${json.project_id})`);
+  } catch (error) {
+    console.error('🗓️  Attendance link disabled: could not load its Firebase credentials:', error.message);
+  }
+  return firebaseApp;
+};
+
+/** For tests: use a fake Firebase app (auth().verifyIdToken, firestore()). */
+router.setFirebaseForTests = (app) => { firebaseApp = app; };
+
+const centreMap = () => Object.fromEntries((process.env.ATTENDANCE_CENTRE_MAP || '')
+  .split(',').map((p) => p.split('=').map((s) => s.trim())).filter(([k, v]) => k && v)
+  .map(([k, v]) => [k.toUpperCase(), v.toLowerCase()]));
+
+const centreId = (campus) => {
+  const code = String(campus?.code || '').toUpperCase();
+  if (!code) return '';
+  return centreMap()[code] || code.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+};
+
+const activeStatuses = () => (process.env.ATTENDANCE_ACTIVE_STATUSES || 'Active,Intern (In Campus)')
+  .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+
+const day = (d) => (d instanceof Date && !isNaN(d) ? d.toISOString().slice(0, 10) : '');
+
+/** What the attendance app should know about [user], or null if they don't belong in it. */
+const profileFor = (user) => {
+  if (!user || !user.campus) return null;
+  const centre = centreId(user.campus);
+  if (!/^[a-z0-9-]{2,30}$/.test(centre)) return null;
+  const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+  if (user.role === 'campus_poc') {
+    return { centre, centreName: user.campus.name, name, school: '', role: 'MANAGER', active: user.isActive !== false, counted: false, joined: '' };
+  }
+  if (user.role !== 'student') return null;
+  const p = user.resolvedProfile || {};
+  const name2 = `${p.firstName || ''} ${p.lastName || ''}`.trim() || name;
+  const status = String(p.currentStatus || 'Active').toLowerCase();
+  return {
+    centre, centreName: user.campus.name, name: name2, school: p.currentSchool || '', role: 'STUDENT',
+    active: user.isActive !== false && activeStatuses().includes(status), counted: true, joined: day(p.joiningDate),
+  };
+};
+
+/**
+ * Writes [p] to the attendance Firestore for [email]. Name, school, centre and active follow this dashboard;
+ * role, counted, council and joined are only set when the person is first added (managers change them in the app),
+ * except that a campus POC is always a manager. Writes nothing when nothing changed.
+ */
+const save = async (db, admin, email, p) => {
+  const ref = db.collection('users').doc(email);
+  const snap = await ref.get();
+  const old = snap.exists ? snap.data() : null;
+  if (!old && !p.active) return 'not-added';
+
+  const now = admin.firestore.FieldValue.serverTimestamp();
+  const fields = { name: p.name, school: p.school || old?.school || '', centre: p.centre, active: p.active };
+  if (p.role === 'MANAGER') fields.role = 'MANAGER';
+  const changed = !old || Object.entries(fields).some(([k, v]) => old[k] !== v);
+  if (!changed) return 'unchanged';
+
+  const batch = db.batch();
+  if (!old) {
+    batch.set(ref, { ...fields, role: p.role, counted: p.counted, council: false, joined: p.joined, updatedAt: now });
+  } else {
+    batch.set(ref, { ...fields, updatedAt: now }, { merge: true });
+    // Moved campus: the old centre's phones drop them from their lists (same note the app's own move leaves).
+    if (old.centre && old.centre !== p.centre) {
+      batch.set(db.collection('centres').doc(old.centre).collection('moved').doc(email), { to: p.centre, updatedAt: now });
+    }
+  }
+  const centre = db.collection('centres').doc(p.centre);
+  if (!(await centre.get()).exists) batch.set(centre, { name: p.centreName || p.centre }, { merge: true });
+  await batch.commit();
+  return old ? 'updated' : 'added';
+};
+
+/**
+ * @swagger
+ * /api/attendance/link:
+ *   post:
+ *     summary: Save the signed-in attendance-app user's school and campus in the attendance app
+ *     tags: [Attendance]
+ *     description: Bearer token is a Firebase ID token from the attendance app's Firebase project.
+ *     responses:
+ *       200: { description: "Saved (or already up to date): { result, centre, school, active, role }" }
+ *       401: { description: Missing or invalid token }
+ *       404: { description: This email is not a student or campus POC with a campus here }
+ *       503: { description: Attendance link not configured }
+ */
+router.post('/link', async (req, res) => {
+  const app = firebase();
+  if (!app) return res.status(503).json({ message: 'Attendance link is not set up.' });
+
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return res.status(401).json({ message: 'Sign in first.' });
+  let email;
+  try {
+    const claims = await app.auth().verifyIdToken(token);
+    if (!claims.email || claims.email_verified !== true) return res.status(401).json({ message: 'That account has no verified email.' });
+    email = claims.email.trim().toLowerCase();
+  } catch (error) {
+    return res.status(401).json({ message: 'Sign-in could not be checked.' });
+  }
+
+  try {
+    const user = await User.findOne({ email }).populate('campus', 'name code isActive');
+    const p = profileFor(user);
+    if (!p) return res.status(404).json({ message: 'Not found in the placement dashboard.' });
+    const admin = require('firebase-admin');
+    const result = await save(app.firestore(), admin, email, p);
+    res.json({ result, centre: p.centre, school: p.school, active: p.active, role: p.role });
+  } catch (error) {
+    console.error('Attendance link error:', error.message);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+router._internals = { profileFor, centreId, save };
+module.exports = router;

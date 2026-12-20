@@ -47,6 +47,7 @@ const postPlacementRoutes = require('./routes/postPlacements');
 const dailyTrackerRoutes = require('./routes/dailyTrackers');
 const dailyTrackerMonitoringRoutes = require('./routes/dailyTrackerMonitoring');
 const whatsNewRoutes = require('./routes/whatsNew');
+const attendanceLinkRoutes = require('./routes/attendanceLink'); // Attendance app sign-in: saves school and campus there
 
 const swaggerUi = require('swagger-ui-express');
 const swaggerSpecs = require('./config/swagger');
@@ -154,6 +155,7 @@ app.use('/api/post-placements', postPlacementRoutes);
 app.use('/api/daily-trackers', dailyTrackerRoutes);
 app.use('/api/daily-tracker-monitoring', dailyTrackerMonitoringRoutes);
 app.use('/api/whats-new', whatsNewRoutes);
+app.use('/api/attendance', attendanceLinkRoutes);
 
 // Redirect root to frontend
 app.get('/', (req, res) => {

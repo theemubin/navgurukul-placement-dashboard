@@ -18,6 +18,7 @@
     "test:push": "node tests/push_notifications.test.js",
     "test:mobile-auth": "node tests/mobile_auth.test.js",
     "test:whats-new": "node tests/whats_new.test.js",
+    "test:attendance-link": "node tests/attendance_link.test.js",
     "test:job-notifications": "node tests/job_notifications.test.js",
     "test:job-form": "node tests/job_form.test.js",
     "test:student-profile": "node tests/student_profile.test.js",
