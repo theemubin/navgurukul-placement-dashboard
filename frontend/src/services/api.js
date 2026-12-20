@@ -367,6 +367,19 @@ const afterApplicationChange = (request) => request.then((response) => {
 export const applicationAPI = {
   // Add no-cache header to avoid conditional requests returning 304
   getApplications: (params) => dedupedGetApplications(params),
+  // Every page of a list (e.g. all applicants of a job for triage), not only the first `limit` rows.
+  getAllApplications: async (params = {}) => {
+    const limit = params.limit || 100;
+    const applications = [];
+    for (let page = 1; page <= 100; page += 1) {
+      const res = await dedupedGetApplications({ ...params, limit, page });
+      const batch = res.data?.applications || [];
+      applications.push(...batch);
+      const pages = res.data?.pagination?.pages || 0;
+      if (batch.length < limit || page >= pages) break;
+    }
+    return { data: { applications, pagination: { current: 1, pages: 1, total: applications.length } } };
+  },
   getApplication: (id, { forceRefresh = false } = {}) => cachedGetApplication({ id: resolveApplicationId(id), forceRefresh }),
   apply: (jobId, coverLetter, customResponses, type = 'regular', resume = '') => api.post('/applications', { jobId, coverLetter, customResponses, type, resume }),
   updateStatus: (id, status, feedbackOrComment, comment) => {

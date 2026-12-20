@@ -23,6 +23,7 @@ const cacheService = require('../services/redisCacheService');
 const multer = require('multer');
 const { formatDisplayDate } = require('../utils/dateFormat');
 const { normalizeApplicationStatus, invalidStatusMessage, FINAL_APPLICATION_STATUSES, STATUSES_REQUIRING_NOTE } = require('../constants/applicationStatuses');
+const { escapeRegex } = require('../utils/escapeRegex');
 
 const VALID_JOB_TYPES = new Set(['full_time', 'part_time', 'internship', 'contract', 'paid_project']);
 const VALID_CEFR_LEVELS = new Set(['', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
@@ -443,7 +444,7 @@ router.get('/', auth, cacheMiddleware({ type: 'jobs', keyPrefix: 'jobs' }), asyn
       if (status) query.status = status;
     }
 
-    if (company) query['company.name'] = { $regex: company, $options: 'i' };
+    if (company) query['company.name'] = { $regex: escapeRegex(company), $options: 'i' };
 
     if (jobType) {
       const jobTypes = jobType.split(',').map(t => t.trim());
@@ -462,11 +463,11 @@ router.get('/', auth, cacheMiddleware({ type: 'jobs', keyPrefix: 'jobs' }), asyn
     if (roleCategory) query.roleCategory = roleCategory;
     if (search) {
       const searchOr = [
-        { title: { $regex: search, $options: 'i' } },
-        { 'company.name': { $regex: search, $options: 'i' } },
-        { location: { $regex: search, $options: 'i' } },
-        { roleCategory: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } }
+        { title: { $regex: escapeRegex(search), $options: 'i' } },
+        { 'company.name': { $regex: escapeRegex(search), $options: 'i' } },
+        { location: { $regex: escapeRegex(search), $options: 'i' } },
+        { roleCategory: { $regex: escapeRegex(search), $options: 'i' } },
+        { description: { $regex: escapeRegex(search), $options: 'i' } }
       ];
 
       if (query.$and || query.$or) {
@@ -1503,6 +1504,15 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
     }
 
     await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
+    // Students' cached application lists / stats / dashboards are stale after a bulk change.
+    if (updated > 0) {
+      try {
+        const bulkStudentIds = await Application.find({ _id: { $in: applicationIds }, job: jobId }).distinct('student');
+        await Promise.all(bulkStudentIds.map((studentId) => cacheService.invalidateApplicationCache(String(studentId))));
+      } catch (cacheErr) {
+        console.error('Bulk update student cache invalidation error:', cacheErr.message || cacheErr);
+      }
+    }
     res.json({ message: 'Bulk update completed', updated, skipped });
   } catch (error) {
     console.error('Bulk update error:', error);
@@ -2886,7 +2896,7 @@ router.get('/stats/summary', auth, authorize('coordinator', 'manager'), cacheMid
     let query = {};
 
     if (status) query.status = status;
-    if (company) query['company.name'] = { $regex: company, $options: 'i' };
+    if (company) query['company.name'] = { $regex: escapeRegex(company), $options: 'i' };
 
     if (jobType) {
       const jobTypes = jobType.split(',').map(t => t.trim());
@@ -2900,11 +2910,11 @@ router.get('/stats/summary', auth, authorize('coordinator', 'manager'), cacheMid
 
     if (search) {
       const searchOr = [
-        { title: { $regex: search, $options: 'i' } },
-        { 'company.name': { $regex: search, $options: 'i' } },
-        { location: { $regex: search, $options: 'i' } },
-        { roleCategory: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } }
+        { title: { $regex: escapeRegex(search), $options: 'i' } },
+        { 'company.name': { $regex: escapeRegex(search), $options: 'i' } },
+        { location: { $regex: escapeRegex(search), $options: 'i' } },
+        { roleCategory: { $regex: escapeRegex(search), $options: 'i' } },
+        { description: { $regex: escapeRegex(search), $options: 'i' } }
       ];
 
       if (query.$and || query.$or) {

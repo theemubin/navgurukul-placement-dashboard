@@ -1336,7 +1336,7 @@ const POCDashboard = () => {
                               <p className="text-xs text-gray-500">Applied</p>
                             </div>
                             <div className="text-center">
-                              <p className="text-lg font-bold text-yellow-600">{job.statusCounts?.shortlisted + job.statusCounts?.in_progress || 0}</p>
+                              <p className="text-lg font-bold text-yellow-600">{(job.statusCounts?.shortlisted || 0) + (job.statusCounts?.in_progress || 0)}</p>
                               <p className="text-xs text-gray-500">In Progress</p>
                             </div>
                             <div className="text-center">
@@ -1498,7 +1498,7 @@ const POCDashboard = () => {
                                     .filter(([_, count]) => count > 0)
                                     .map(([status, count]) => (
                                       <span key={status} className="text-xs text-gray-500 flex items-center gap-1">
-                                        {count} {status}
+                                        {count} {status.replace(/_/g, ' ')}
                                       </span>
                                     ))}
                                 </div>

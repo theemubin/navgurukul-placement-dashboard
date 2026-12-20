@@ -15,6 +15,7 @@ const discordService = require('../services/discordService');
 const { auth, authorize, sameCampus } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const cacheService = require('../services/redisCacheService');
+const { escapeRegex } = require('../utils/escapeRegex');
 const { cacheMiddleware, invalidateCache } = require('../middleware/cache');
 
 const normalizeCefrLevel = (value) => {
@@ -159,7 +160,7 @@ router.post('/sync-student', auth, authorize('campus_poc', 'coordinator', 'manag
     const student = userId
       ? await User.findById(userId)
       : await User.findOne({
-        email: new RegExp(`^${(email || '').trim()}$`, 'i'),
+        email: new RegExp(`^${escapeRegex((email || '').trim())}$`, 'i'),
         role: 'student'
       });
 
@@ -296,9 +297,9 @@ router.get('/students', auth, authorize('campus_poc', 'coordinator', 'manager'),
       query.$and = query.$and || [];
       query.$and.push({
         $or: [
-          { 'studentProfile.higherEducation.department': { $regex: educationLevel, $options: 'i' } },
-          { 'studentProfile.higherEducation.fieldOfStudy': { $regex: educationLevel, $options: 'i' } },
-          { 'studentProfile.higherEducation.degree': { $regex: educationLevel, $options: 'i' } }
+          { 'studentProfile.higherEducation.department': { $regex: escapeRegex(educationLevel), $options: 'i' } },
+          { 'studentProfile.higherEducation.fieldOfStudy': { $regex: escapeRegex(educationLevel), $options: 'i' } },
+          { 'studentProfile.higherEducation.degree': { $regex: escapeRegex(educationLevel), $options: 'i' } }
         ]
       });
     }
@@ -306,19 +307,19 @@ router.get('/students', auth, authorize('campus_poc', 'coordinator', 'manager'),
       query.$and = query.$and || [];
       query.$and.push({
         $or: [
-          { 'studentProfile.hometown.state': { $regex: location, $options: 'i' } },
-          { 'studentProfile.hometown.district': { $regex: location, $options: 'i' } },
-          { 'studentProfile.hometown.village': { $regex: location, $options: 'i' } },
-          { 'studentProfile.higherEducation.district': { $regex: location, $options: 'i' } }
+          { 'studentProfile.hometown.state': { $regex: escapeRegex(location), $options: 'i' } },
+          { 'studentProfile.hometown.district': { $regex: escapeRegex(location), $options: 'i' } },
+          { 'studentProfile.hometown.village': { $regex: escapeRegex(location), $options: 'i' } },
+          { 'studentProfile.higherEducation.district': { $regex: escapeRegex(location), $options: 'i' } }
         ]
       });
     }
-    if (language) query['studentProfile.languages.language'] = { $regex: language, $options: 'i' };
+    if (language) query['studentProfile.languages.language'] = { $regex: escapeRegex(language), $options: 'i' };
     if (languageLevel) {
       const levels = cefrLevelsAtOrAbove(languageLevel);
       if (levels.length > 0) query['studentProfile.languages'] = {
         $elemMatch: {
-          ...(language ? { language: { $regex: language, $options: 'i' } } : {}),
+          ...(language ? { language: { $regex: escapeRegex(language), $options: 'i' } } : {}),
           $or: [
             { speaking: { $in: levels } },
             { writing: { $in: levels } },
@@ -361,9 +362,9 @@ router.get('/students', auth, authorize('campus_poc', 'coordinator', 'manager'),
 
     if (search) {
       query.$or = [
-        { firstName: { $regex: search, $options: 'i' } },
-        { lastName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { firstName: { $regex: escapeRegex(search), $options: 'i' } },
+        { lastName: { $regex: escapeRegex(search), $options: 'i' } },
+        { email: { $regex: escapeRegex(search), $options: 'i' } }
       ];
     }
 
@@ -509,14 +510,14 @@ router.get('/students/export', auth, authorize('coordinator'), async (req, res) 
     if (educationLevel) {
       andFilters.push({
         $or: [
-          { 'studentProfile.higherEducation.department': { $regex: educationLevel, $options: 'i' } },
-          { 'studentProfile.higherEducation.fieldOfStudy': { $regex: educationLevel, $options: 'i' } },
-          { 'studentProfile.higherEducation.degree': { $regex: educationLevel, $options: 'i' } }
+          { 'studentProfile.higherEducation.department': { $regex: escapeRegex(educationLevel), $options: 'i' } },
+          { 'studentProfile.higherEducation.fieldOfStudy': { $regex: escapeRegex(educationLevel), $options: 'i' } },
+          { 'studentProfile.higherEducation.degree': { $regex: escapeRegex(educationLevel), $options: 'i' } }
         ]
       });
     }
     if (location) {
-      const locationRegex = { $regex: location, $options: 'i' };
+      const locationRegex = { $regex: escapeRegex(location), $options: 'i' };
       andFilters.push({ $or: [
         { 'studentProfile.hometown.state': locationRegex },
         { 'studentProfile.hometown.district': locationRegex },
@@ -524,14 +525,14 @@ router.get('/students/export', auth, authorize('coordinator'), async (req, res) 
         { 'studentProfile.higherEducation.district': locationRegex }
       ] });
     }
-    if (language) query['studentProfile.languages.language'] = { $regex: language, $options: 'i' };
+    if (language) query['studentProfile.languages.language'] = { $regex: escapeRegex(language), $options: 'i' };
     if (languageLevel) {
       const levels = cefrLevelsAtOrAbove(languageLevel);
       andFilters.push({ $or: [
-        { 'studentProfile.languages': { $elemMatch: { ...(language ? { language: { $regex: language, $options: 'i' } } : {}), speaking: { $in: levels } } } },
-        { 'studentProfile.languages': { $elemMatch: { ...(language ? { language: { $regex: language, $options: 'i' } } : {}), writing: { $in: levels } } } },
-        { 'studentProfile.languages': { $elemMatch: { ...(language ? { language: { $regex: language, $options: 'i' } } : {}), reading: { $in: levels } } } },
-        { 'studentProfile.languages': { $elemMatch: { ...(language ? { language: { $regex: language, $options: 'i' } } : {}), listening: { $in: levels } } } }
+        { 'studentProfile.languages': { $elemMatch: { ...(language ? { language: { $regex: escapeRegex(language), $options: 'i' } } : {}), speaking: { $in: levels } } } },
+        { 'studentProfile.languages': { $elemMatch: { ...(language ? { language: { $regex: escapeRegex(language), $options: 'i' } } : {}), writing: { $in: levels } } } },
+        { 'studentProfile.languages': { $elemMatch: { ...(language ? { language: { $regex: escapeRegex(language), $options: 'i' } } : {}), reading: { $in: levels } } } },
+        { 'studentProfile.languages': { $elemMatch: { ...(language ? { language: { $regex: escapeRegex(language), $options: 'i' } } : {}), listening: { $in: levels } } } }
       ] });
     }
     if (englishLevel) {
@@ -2302,7 +2303,6 @@ router.get('/eligible-count', auth, authorize('coordinator', 'manager'), async (
     }
 
     // Geographic filters
-    const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (hometown) {
       // Case insensitive exact match for hometown district
       query['studentProfile.hometown.district'] = { $regex: new RegExp(`^${escapeRegex(hometown)}$`, 'i') };
@@ -2501,9 +2501,9 @@ router.get('/', auth, authorize('manager'), async (req, res) => {
     if (excludeRole) query.role = { $ne: excludeRole };
     if (search) {
       query.$or = [
-        { firstName: { $regex: search, $options: 'i' } },
-        { lastName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { firstName: { $regex: escapeRegex(search), $options: 'i' } },
+        { lastName: { $regex: escapeRegex(search), $options: 'i' } },
+        { email: { $regex: escapeRegex(search), $options: 'i' } }
       ];
     }
 
@@ -2553,9 +2553,9 @@ router.get('/portfolio', async (req, res) => {
     // Search by name or email
     if (search) {
       query.$or = [
-        { firstName: { $regex: search, $options: 'i' } },
-        { lastName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { firstName: { $regex: escapeRegex(search), $options: 'i' } },
+        { lastName: { $regex: escapeRegex(search), $options: 'i' } },
+        { email: { $regex: escapeRegex(search), $options: 'i' } }
       ];
     }
 

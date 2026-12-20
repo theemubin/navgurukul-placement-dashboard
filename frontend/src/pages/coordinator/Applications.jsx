@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { applicationAPI, jobAPI, statsAPI, resolveResumeUrl } from '../../services/api';
+import { applicationAPI, jobAPI, resolveResumeUrl } from '../../services/api';
 import { LoadingSpinner, StatusBadge, Pagination, EmptyState, Modal } from '../../components/common/UIComponents';
 import { Search, Filter, Eye, CheckCircle, XCircle, Clock, MessageSquare, Download, Users, ExternalLink, Mail, ShieldAlert, Layers } from 'lucide-react';
 import PipelineBottleneckAnalyzer from '../../components/common/PipelineBottleneckAnalyzer';
@@ -54,14 +54,26 @@ const Applications = () => {
     return [student.firstName, student.lastName].filter(Boolean).join(' ').trim();
   };
 
+  // The API returns studentProfile (plus the resolvedProfile virtual, which prefers Ghar values).
+  const getStudentField = (student, key) => student?.resolvedProfile?.[key] || student?.studentProfile?.[key] || '';
+  // The resume the student chose for this application comes first, then their profile resume.
+  const getApplicationResume = (app) => app?.resumeSnapshot?.url || app?.resume || '';
+  const getProfileResume = (student) => student?.studentProfile?.resume || student?.studentProfile?.resumeLink || '';
+  const getAnyResume = (app) => getApplicationResume(app) || getProfileResume(app?.student);
+
   useEffect(() => {
     fetchApplications();
   }, [filters.status, filters.job, filters.search, filters.myLeads, daysFilter, pagination.page]);
 
   useEffect(() => {
     fetchJobs();
-    fetchStatusCounts();
   }, []);
+
+  // Pill counts use the same filters as the list (everything except the status itself)
+  useEffect(() => {
+    fetchStatusCounts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters.job, filters.search, filters.myLeads, daysFilter]);
 
   useEffect(() => {
     setSearchInput(filters.search);
@@ -70,14 +82,17 @@ const Applications = () => {
   const fetchStatusCounts = async () => {
     try {
       setLoadingStatusCounts(true);
-      const res = await statsAPI.getDashboard();
-      const counts = (res.data && res.data.applicationsByStatus) || {};
-      // Provide an "All" key (empty string) for the UI. Prefer server summary if available.
-      const totalFromSummary = res.data?.summary?.totalApplications;
-      const sumCounts = Object.values(counts).reduce((s, v) => s + (v || 0), 0);
-      const allCount = typeof totalFromSummary === 'number' ? totalFromSummary : sumCounts;
-      const countsWithAll = { ...counts, '': allCount };
-      setStatusCounts(countsWithAll);
+      // Same endpoint and filters as the list, so each pill's number matches what clicking it shows.
+      const res = await applicationAPI.getApplications({
+        summary: 'counts',
+        forceRefresh: true,
+        ...(filters.search && { search: filters.search }),
+        ...(filters.job && { job: filters.job }),
+        ...(daysFilter && { daysBucket: daysFilter }),
+        ...(filters.myLeads && { myLeads: 'true' })
+      });
+      const byStatus = res.data?.byStatus || {};
+      setStatusCounts({ ...byStatus, '': res.data?.counts?.total || 0 });
     } catch (e) {
       console.error('Error fetching status counts:', e);
       setStatusCounts({});
@@ -164,14 +179,18 @@ const Applications = () => {
     return Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
   };
 
-  const getDaysBucket = (days) => {
-    if (days <= 10) return 'green';
-    if (days < 20) return 'yellow';
+  // Same boundaries as the backend daysBucket filter: green = created within the last 10 x 24h,
+  // yellow = within 20 x 24h, red = older.
+  const DAY_MS = 1000 * 60 * 60 * 24;
+  const getDaysBucket = (createdAt) => {
+    const ageMs = createdAt ? Date.now() - new Date(createdAt).getTime() : 0;
+    if (!(ageMs > 10 * DAY_MS)) return 'green';
+    if (ageMs <= 20 * DAY_MS) return 'yellow';
     return 'red';
   };
 
-  const getDaysBadgeClasses = (days) => {
-    const bucket = getDaysBucket(days);
+  const getDaysBadgeClasses = (createdAt) => {
+    const bucket = getDaysBucket(createdAt);
     if (bucket === 'green') return 'bg-green-100 text-green-700 border-green-200';
     if (bucket === 'yellow') return 'bg-yellow-100 text-yellow-700 border-yellow-200';
     return 'bg-red-100 text-red-700 border-red-200';
@@ -258,8 +277,9 @@ const Applications = () => {
       setShowFeedbackModal(false);
       setFeedback('');
       fetchApplications();
+      fetchStatusCounts();
     } catch (error) {
-      toast.error('Error updating status');
+      toast.error(error?.response?.data?.message || 'Error updating status');
     }
   };
 
@@ -325,6 +345,7 @@ const Applications = () => {
       setBulkStatus('');
       setSelectedRoundIndex(0);
       fetchApplications();
+      fetchStatusCounts();
     } catch (error) {
       console.error('Bulk update error', error);
       const msg = error?.response?.data?.message || error?.message || 'Bulk update failed';
@@ -342,7 +363,7 @@ const Applications = () => {
     // Enforce server-side filters client-side as a safety net
     if (filters.job && String(app.job?._id || app.job) !== String(filters.job)) return false;
     if (filters.status && app.status !== filters.status) return false;
-    if (daysFilter && getDaysBucket(getDaysPassed(app.createdAt)) !== daysFilter) return false;
+    if (daysFilter && getDaysBucket(app.createdAt) !== daysFilter) return false;
 
     if (!filters.search) return true;
     const searchLower = filters.search.toLowerCase();
@@ -398,7 +419,7 @@ const Applications = () => {
               </div>
               <div className="col-span-1">
                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Days Passed</p>
-                <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${getDaysBadgeClasses(getDaysPassed(app.createdAt))}`}>
+                <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${getDaysBadgeClasses(app.createdAt)}`}>
                   {getDaysPassed(app.createdAt)}d
                 </span>
               </div>
@@ -427,9 +448,9 @@ const Applications = () => {
                 <Eye className="w-4 h-4" />
                 Details
               </button>
-                {app.student?.profile?.resume && (
+                {getAnyResume(app) && (
                 <a
-                  href={resolveResumeUrl(app.student.profile.resume)}
+                  href={resolveResumeUrl(getAnyResume(app))}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-2 text-gray-600 hover:text-green-600 hover:bg-green-50 rounded-lg transition"
@@ -525,7 +546,7 @@ const Applications = () => {
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-600">{formatDisplayDate(app.createdAt)}</td>
                   <td className="px-4 py-3">
-                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${getDaysBadgeClasses(getDaysPassed(app.createdAt))}`}>
+                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${getDaysBadgeClasses(app.createdAt)}`}>
                       {getDaysPassed(app.createdAt)}d
                     </span>
                   </td>
@@ -551,9 +572,9 @@ const Applications = () => {
                       >
                         <Eye className="w-4 h-4" />
                       </button>
-                      {app.student?.profile?.resume && (
+                      {getAnyResume(app) && (
                         <a
-                          href={resolveResumeUrl(app.student.profile.resume)}
+                          href={resolveResumeUrl(getAnyResume(app))}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="p-2 text-gray-600 hover:text-green-600 hover:bg-green-50 rounded-lg transition"
@@ -705,16 +726,46 @@ const Applications = () => {
     }
   };
 
+  // Statuses applications actually carry (triage writes application_stage / hr_shortlisting /
+  // interviewing / in_progress). Any other status found in the data is appended after these.
+  const STATUS_LABELS = {
+    applied: 'Applied',
+    application_stage: 'Application Stage',
+    hr_shortlisting: 'HR Shortlisting',
+    shortlisted: 'Shortlisted',
+    interviewing: 'Interviewing',
+    in_progress: 'In Progress',
+    selected: 'Selected',
+    rejected: 'Rejected',
+    withdrawn: 'Withdrawn',
+    interested: 'Interested'
+  };
+  const getStatusLabel = (status) => STATUS_LABELS[status] || (status || '').replace(/_/g, ' ');
+  const knownStatuses = Object.keys(STATUS_LABELS);
+  const extraStatuses = Object.keys(statusCounts)
+    .filter(s => s && !knownStatuses.includes(s) && statusCounts[s] > 0);
+  if (filters.status && !knownStatuses.includes(filters.status) && !extraStatuses.includes(filters.status)) {
+    extraStatuses.push(filters.status);
+  }
+  const listStatuses = [...knownStatuses, ...extraStatuses];
+
   const statusOptions = [
     { value: '', label: 'All Status' },
-    { value: 'pending', label: 'Pending' },
-    { value: 'under_review', label: 'Under Review' },
-    { value: 'shortlisted', label: 'Shortlisted' },
-    { value: 'interviewing', label: 'Interviewing' },
-    { value: 'selected', label: 'Selected' },
-    { value: 'rejected', label: 'Rejected' },
-    { value: 'withdrawn', label: 'Withdrawn' }
+    ...listStatuses.map(s => ({ value: s, label: getStatusLabel(s) }))
   ];
+
+  const selectStatusFilter = (status) => {
+    setFilters(prev => ({ ...prev, status }));
+    setPagination(prev => ({ ...prev, page: 1 }));
+  };
+
+  // Actions offered in the detail modal for each non-final status. Order: applied-like (0) →
+  // HR shortlisting (1) → shortlisted (2) → interviewing / in progress (3).
+  const STAGE_ORDER = {
+    applied: 0, application_stage: 0, pending: 0, under_review: 0, interested: 0,
+    hr_shortlisting: 1, shortlisted: 2, interviewing: 3, in_progress: 3
+  };
+  const FINAL_STATUSES = ['selected', 'rejected', 'withdrawn', 'filled', 'closed', 'placed', 'offered'];
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -766,7 +817,7 @@ const Applications = () => {
               {loadingStatusCounts && <LoadingSpinner size="sm" />}
               <button
                 className="text-xs text-gray-500 hover:underline"
-                onClick={() => { setFilters(prev => ({ ...prev, status: '' })); setPagination(prev => ({ ...prev, page: 1 })); fetchStatusCounts(); }}
+                onClick={() => { fetchStatusCounts(); fetchApplications(); }}
               >
                 Refresh
               </button>
@@ -774,14 +825,14 @@ const Applications = () => {
           </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
           {(() => {
-            const display = ['', 'applied', 'pending', 'under_review', 'shortlisted', 'interviewing', 'in_progress', 'selected', 'rejected', 'withdrawn', 'interested', 'placed'];
+            const display = ['', ...listStatuses];
               return display.map(s => (
               <button
                 key={s || 'all'}
-                onClick={() => { setFilters(prev => ({ ...prev, status: s })); setPagination(prev => ({ ...prev, page: 1 })); }}
+                onClick={() => selectStatusFilter(s)}
                 className={`flex items-center justify-between gap-3 p-2 rounded-lg text-sm ${filters.status === s ? 'bg-primary-50 border border-primary-100' : 'bg-gray-50 border border-gray-100'}`}
               >
-                <span className="capitalize">{s === '' ? 'All' : s.replace('_', ' ')}</span>
+                <span className="capitalize">{s === '' ? 'All' : getStatusLabel(s)}</span>
                 <span className="font-medium text-gray-700">{loadingStatusCounts ? '—' : (statusCounts[s] || 0)}</span>
               </button>
             ));
@@ -814,7 +865,7 @@ const Applications = () => {
           <div className="md:col-span-3">
             <select
               value={filters.status}
-              onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+              onChange={(e) => selectStatusFilter(e.target.value)}
               className="w-full bg-white border-gray-200 focus:border-primary-500 rounded-xl"
             >
               {statusOptions.map(opt => (
@@ -869,9 +920,9 @@ const Applications = () => {
           <div className="flex items-center gap-2 flex-wrap">
             {[
               { value: '', label: 'All Ages', className: 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100' },
-              { value: 'green', label: '0-10d', className: 'bg-green-50 text-green-700 border-green-200 hover:bg-green-100' },
-              { value: 'yellow', label: '11-19d', className: 'bg-yellow-50 text-yellow-700 border-yellow-200 hover:bg-yellow-100' },
-              { value: 'red', label: '20+d', className: 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100' }
+              { value: 'green', label: '≤10d', className: 'bg-green-50 text-green-700 border-green-200 hover:bg-green-100' },
+              { value: 'yellow', label: '10-20d', className: 'bg-yellow-50 text-yellow-700 border-yellow-200 hover:bg-yellow-100' },
+              { value: 'red', label: '>20d', className: 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100' }
             ].map((bucket) => (
               <button
                 key={bucket.value || 'all-days'}
@@ -929,27 +980,44 @@ const Applications = () => {
           <div className="space-y-6">
             {/* Quick Actions Bar */}
             <div className="flex flex-wrap gap-2 p-1 bg-gray-50 rounded-xl border border-gray-100">
-              {selectedApplication.student?.profile?.resume && (
+              {getApplicationResume(selectedApplication) && (
                 <a
-                  href={resolveResumeUrl(selectedApplication.student.profile.resume)}
+                  href={resolveResumeUrl(getApplicationResume(selectedApplication))}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white text-primary-600 border border-primary-100 rounded-lg hover:bg-primary-50 transition shadow-sm text-xs font-bold uppercase tracking-tight"
+                  title="Resume submitted with this application"
                 >
                   <Download className="w-4 h-4" />
-                  Resume
+                  {selectedApplication.resumeSnapshot?.role ? `Resume (${selectedApplication.resumeSnapshot.role})` : 'Application Resume'}
                 </a>
               )}
-              {selectedApplication.student?.profile?.portfolioLinks?.filter(l => l.url).map((link, idx) => (
+              {getProfileResume(selectedApplication.student) && getProfileResume(selectedApplication.student) !== getApplicationResume(selectedApplication) && (
                 <a
-                  key={idx}
+                  href={resolveResumeUrl(getProfileResume(selectedApplication.student))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white text-gray-600 border border-gray-100 rounded-lg hover:bg-gray-50 transition shadow-sm text-xs font-bold uppercase tracking-tight"
+                  title="Current resume on the student's profile"
+                >
+                  <Download className="w-4 h-4" />
+                  Profile Resume
+                </a>
+              )}
+              {[
+                { label: 'LinkedIn', url: selectedApplication.student?.studentProfile?.linkedIn },
+                { label: 'GitHub', url: selectedApplication.student?.studentProfile?.github },
+                { label: 'Portfolio', url: selectedApplication.student?.studentProfile?.portfolio }
+              ].filter(link => link.url).map((link) => (
+                <a
+                  key={link.label}
                   href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white text-indigo-600 border border-indigo-100 rounded-lg hover:bg-indigo-50 transition shadow-sm text-xs font-bold uppercase tracking-tight"
                 >
                   <ExternalLink className="w-4 h-4" />
-                  {link.platform || 'Portfolio'}
+                  {link.label}
                 </a>
               ))}
               <button
@@ -978,11 +1046,11 @@ const Applications = () => {
                 </div>
                 <div>
                   <p className="text-gray-500">School</p>
-                  <p className="font-medium">{selectedApplication.student?.profile?.currentSchool || '-'}</p>
+                  <p className="font-medium">{getStudentField(selectedApplication.student, 'currentSchool') || '-'}</p>
                 </div>
                 <div>
                   <p className="text-gray-500">Module</p>
-                  <p className="font-medium">{selectedApplication.student?.profile?.currentModule || '-'}</p>
+                  <p className="font-medium">{getStudentField(selectedApplication.student, 'currentModule') || '-'}</p>
                 </div>
               </div>
             </div>
@@ -1025,27 +1093,34 @@ const Applications = () => {
             )}
 
             {/* POC Recommendation */}
-            {selectedApplication.pocRecommendation?.recommended && (
+            {selectedApplication.specialRecommendation?.isRecommended && (
               <div className="bg-green-50 border border-green-200 rounded-lg p-4">
                 <h3 className="font-semibold text-green-800 mb-2">POC Recommendation</h3>
-                <p className="text-sm text-green-700">{selectedApplication.pocRecommendation.comments}</p>
+                <p className="text-sm text-green-700">{selectedApplication.specialRecommendation.reason || 'Recommended by the Campus PoC'}</p>
+                {selectedApplication.specialRecommendation.recommendedBy?.firstName && (
+                  <p className="text-xs text-green-600 mt-1">
+                    — {getStudentDisplayName(selectedApplication.specialRecommendation.recommendedBy)}
+                  </p>
+                )}
               </div>
             )}
 
             {/* Previous Feedback */}
-            {(selectedApplication.feedback || selectedApplication.coordinatorFeedback) && (
+            {(selectedApplication.feedback || selectedApplication.statusComment) && (
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                 <h3 className="font-semibold text-blue-800 mb-2">Previous Feedback</h3>
-                <p className="text-sm text-blue-700">{selectedApplication.feedback || selectedApplication.coordinatorFeedback}</p>
+                <p className="text-sm text-blue-700">{selectedApplication.feedback || selectedApplication.statusComment}</p>
               </div>
             )}
 
             {/* Interview Rounds Progress */}
-            {selectedApplication.interviewRounds?.length > 0 && (
+            {selectedApplication.roundResults?.length > 0 && (
               <div>
                 <h3 className="font-semibold text-gray-900 mb-3">Interview Progress</h3>
                 <div className="space-y-2">
-                  {selectedApplication.interviewRounds.map((round, index) => (
+                  {[...selectedApplication.roundResults]
+                    .sort((a, b) => (a.round ?? 0) - (b.round ?? 0))
+                    .map((round, index) => (
                     <div
                       key={index}
                       className={`flex items-center gap-3 p-3 rounded-lg ${round.status === 'passed' ? 'bg-green-50' :
@@ -1057,50 +1132,48 @@ const Applications = () => {
                         round.status === 'failed' ? 'bg-red-500 text-white' :
                           round.status === 'scheduled' ? 'bg-yellow-500 text-white' : 'bg-gray-300 text-gray-600'
                         }`}>
-                        {index + 1}
+                        {(round.round ?? index) + 1}
                       </div>
                       <div className="flex-1">
-                        <p className="font-medium text-sm">{round.name}</p>
-                        <p className="text-xs text-gray-500 capitalize">{round.type?.replace('_', ' ')}</p>
+                        <p className="font-medium text-sm">
+                          {round.roundName || selectedApplication.job?.interviewRounds?.[round.round]?.name || `Round ${(round.round ?? index) + 1}`}
+                        </p>
+                        {round.scheduledDate && (
+                          <p className="text-xs text-gray-500">Scheduled {formatDisplayDate(round.scheduledDate)}</p>
+                        )}
+                        {round.feedback && <p className="text-xs text-gray-600 mt-0.5">{round.feedback}</p>}
                       </div>
-                      <span className="text-xs capitalize">{round.status}</span>
+                      <span className="text-xs capitalize">{round.status || 'pending'}</span>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Action Buttons */}
-            {!['selected', 'rejected', 'withdrawn'].includes(selectedApplication.status) && (
+            {/* Action Buttons: every non-final status gets the moves that are still ahead of it */}
+            {!FINAL_STATUSES.includes(selectedApplication.status) && (() => {
+              const stage = STAGE_ORDER[selectedApplication.status] ?? 0;
+              return (
               <div className="flex flex-wrap gap-3 pt-4 border-t">
-                {selectedApplication.status === 'pending' && (
+                {stage < 1 && (
                   <button
-                    onClick={() => handleStatusUpdate('under_review')}
+                    onClick={() => handleStatusUpdate('hr_shortlisting')}
                     className="btn btn-secondary flex items-center gap-2"
                   >
                     <Eye className="w-4 h-4" />
-                    Mark Under Review
+                    Move to HR Shortlisting
                   </button>
                 )}
-                {['pending', 'under_review'].includes(selectedApplication.status) && (
-                  <>
-                    <button
-                      onClick={() => openFeedbackModal('shortlisted')}
-                      className="btn btn-primary flex items-center gap-2"
-                    >
-                      <CheckCircle className="w-4 h-4" />
-                      Shortlist
-                    </button>
-                    <button
-                      onClick={() => openFeedbackModal('rejected')}
-                      className="btn bg-red-600 text-white hover:bg-red-700 flex items-center gap-2"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      Reject
-                    </button>
-                  </>
+                {stage < 2 && (
+                  <button
+                    onClick={() => openFeedbackModal('shortlisted')}
+                    className="btn btn-primary flex items-center gap-2"
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    Shortlist
+                  </button>
                 )}
-                {selectedApplication.status === 'shortlisted' && (
+                {stage < 3 && (
                   <button
                     onClick={() => handleStatusUpdate('interviewing')}
                     className="btn btn-primary"
@@ -1108,26 +1181,25 @@ const Applications = () => {
                     Move to Interview
                   </button>
                 )}
-                {selectedApplication.status === 'interviewing' && (
-                  <>
-                    <button
-                      onClick={() => openFeedbackModal('selected')}
-                      className="btn bg-green-600 text-white hover:bg-green-700 flex items-center gap-2"
-                    >
-                      <CheckCircle className="w-4 h-4" />
-                      Select
-                    </button>
-                    <button
-                      onClick={() => openFeedbackModal('rejected')}
-                      className="btn bg-red-600 text-white hover:bg-red-700 flex items-center gap-2"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      Reject
-                    </button>
-                  </>
+                {stage >= 2 && (
+                  <button
+                    onClick={() => openFeedbackModal('selected')}
+                    className="btn bg-green-600 text-white hover:bg-green-700 flex items-center gap-2"
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    Select
+                  </button>
                 )}
+                <button
+                  onClick={() => openFeedbackModal('rejected')}
+                  className="btn bg-red-600 text-white hover:bg-red-700 flex items-center gap-2"
+                >
+                  <XCircle className="w-4 h-4" />
+                  Reject
+                </button>
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
       </Modal>
