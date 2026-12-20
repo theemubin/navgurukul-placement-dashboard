@@ -39,6 +39,30 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 
+// Fallback when Settings has no pipeline stages loaded yet; ids match backend Settings defaults.
+const DEFAULT_STATUS_OPTIONS = [
+  { id: "draft", label: "Draft" },
+  { id: "pending_approval", label: "Pending Approval" },
+  { id: "application_stage", label: "Application Stage" },
+  { id: "hr_shortlisting", label: "HR Shortlisting" },
+  { id: "interviewing", label: "Interviewing" },
+  { id: "on_hold", label: "On Hold" },
+  { id: "closed", label: "Cancelled" },
+  { id: "filled", label: "Filled" },
+  { id: "closed_no_applications", label: "No Applications - Closed" },
+  { id: "closed_no_selection", label: "No Selection - Closed" },
+];
+// The server only allows these once their conditions hold (see backend/utils/jobStatus.js).
+const CONDITIONAL_CLOSE_STATUSES = ["closed_no_applications", "closed_no_selection"];
+
+const ANY_GRADUATE = "Any Graduate";
+
+// Text rows the form keeps for editing; blank rows are dropped before saving.
+const nonBlank = (value) => String(value ?? "").trim() !== "";
+
+// GET /jobs/:id populates some references; the form works with plain id strings.
+const toId = (value) => (value && typeof value === "object" ? value._id : value)?.toString() || "";
+
 const JobForm = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -112,7 +136,7 @@ const JobForm = () => {
     description: "",
     requirements: [""], // List of strings
     responsibilities: [""], // List of strings
-    requiredSkills: [], // { skill: ID, proficiencyLevel: 1-5, mandatory: true }
+    requiredSkills: [], // { skill: ID, proficiencyLevel: 1-4, required: true }
     customRequirements: [], // { requirement: string, isMandatory: boolean }
     eligibility: {
       minCgpa: "",
@@ -439,7 +463,7 @@ const JobForm = () => {
             : undefined,
         campuses:
           formData.eligibility.campuses?.length > 0
-            ? formData.eligibility.campuses.join(",")
+            ? formData.eligibility.campuses.map(toId).filter(Boolean).join(",")
             : undefined,
         houses:
           formData.eligibility.houses?.length > 0
@@ -521,7 +545,23 @@ const JobForm = () => {
           website: job.company?.website || "",
           description: job.company?.description || "",
           logo: job.company?.logo || "",
+          pocName: job.company?.pocName || "",
+          pocContact: job.company?.pocContact || "",
+          pocEmail: job.company?.pocEmail || "",
         },
+        maxPositions: job.maxPositions ?? "",
+        coordinator: toId(job.coordinator),
+        // Skills come back populated; keep only the id so selection checks and saving work.
+        requiredSkills: (job.requiredSkills || [])
+          .filter((rs) => rs?.skill)
+          .map((rs) => ({
+            skill: toId(rs.skill),
+            proficiencyLevel: rs.proficiencyLevel ?? 1,
+            required: true,
+          })),
+        customRequirements: job.customRequirements || [],
+        requirements: job.requirements?.length ? job.requirements : [""],
+        responsibilities: job.responsibilities?.length ? job.responsibilities : [""],
         salary: {
           min: job.salary?.min ?? "",
           max: job.salary?.max ?? "",
@@ -543,6 +583,12 @@ const JobForm = () => {
           : "",
         eligibility: {
           ...job.eligibility,
+          // Campuses come back populated ({ _id, name }); the chips compare ids.
+          campuses: (job.eligibility?.campuses || []).map(toId).filter(Boolean),
+          schools: job.eligibility?.schools || [],
+          houses: job.eligibility?.houses || [],
+          certifications: job.eligibility?.certifications || [],
+          councilPosts: job.eligibility?.councilPosts || [],
           minCgpa: job.eligibility?.minCgpa ?? "",
           minAttendance: job.eligibility?.minAttendance ?? "",
           minMonthsAtNavgurukul: job.eligibility?.minMonthsAtNavgurukul ?? "",
@@ -599,7 +645,32 @@ const JobForm = () => {
     }
 
     try {
-      const payload = { ...formData };
+      // Copy nested objects that are changed below so state isn't mutated (a retry after a
+      // failed save would otherwise multiply a monthly salary by 12 again).
+      const payload = {
+        ...formData,
+        salary: { ...formData.salary },
+        maxPositions: Number(formData.maxPositions) || 1,
+        requiredSkills: (formData.requiredSkills || []).map((rs) => ({
+          skill: toId(rs.skill),
+          proficiencyLevel: rs.proficiencyLevel ?? 1,
+          required: true,
+        })),
+        customRequirements: (formData.customRequirements || [])
+          .filter((req) => nonBlank(req?.requirement))
+          .map((req) => ({ ...req, requirement: req.requirement.trim() })),
+        requirements: (formData.requirements || []).filter(nonBlank),
+        responsibilities: (formData.responsibilities || []).filter(nonBlank),
+        eligibility: {
+          ...formData.eligibility,
+          campuses: (formData.eligibility.campuses || []).map(toId).filter(Boolean),
+        },
+      };
+      // Server-owned fields loaded with the job; the server ignores them, so don't send them.
+      ["_id", "__v", "createdBy", "createdAt", "updatedAt", "questions", "timeline",
+        "statusHistory", "placementsCount", "discordThreadId", "discordMessageId",
+        "discordThreads", "statusCounts", "applicationCount", "totalApplications",
+        "applicationDeadlineDate", "applicationDeadlineTime"].forEach((field) => delete payload[field]);
       if (formData.status === "closed") {
         if (!closeReason.trim()) {
           toast.error("Enter a reason for rejecting applicants when closing this job.");
@@ -737,7 +808,8 @@ const JobForm = () => {
         ...formData,
         requiredSkills: [
           ...formData.requiredSkills,
-          { skill: skillId, proficiencyLevel: 1, mandatory: true },
+          // Every skill a coordinator adds is a must-have.
+          { skill: skillId, proficiencyLevel: 1, required: true },
         ],
       });
     }
@@ -765,6 +837,29 @@ const JobForm = () => {
           required: !formData.eligibility[type]?.required,
         },
       },
+    });
+  };
+
+  // Accepted degrees for higher education. "Any Graduate" stands alone: choosing it clears
+  // specific degrees, and choosing a specific degree clears "Any Graduate".
+  const toggleAcceptedDegree = (degree) => {
+    setFormData((prev) => {
+      const current = prev.eligibility.higherEducation?.acceptedDegrees || [];
+      let next;
+      if (current.includes(degree)) {
+        next = current.filter((d) => d !== degree);
+      } else if (degree === ANY_GRADUATE) {
+        next = [ANY_GRADUATE];
+      } else {
+        next = [...current.filter((d) => d !== ANY_GRADUATE), degree];
+      }
+      return {
+        ...prev,
+        eligibility: {
+          ...prev.eligibility,
+          higherEducation: { ...prev.eligibility.higherEducation, acceptedDegrees: next },
+        },
+      };
     });
   };
 
@@ -869,7 +964,7 @@ const JobForm = () => {
           mappedSkills.push({
             skill: existingSkill._id,
             proficiencyLevel: 1,
-            mandatory: true,
+            required: true,
           });
         }
       });
@@ -883,10 +978,13 @@ const JobForm = () => {
       parsedSuggestion.requirements.length > 0
     ) {
       requirements = parsedSuggestion.requirements;
-      customReqs = parsedSuggestion.requirements.map((req) => ({
-        requirement: req,
-        isMandatory: true,
-      }));
+      // AI-suggested bullets are optional until the coordinator marks them mandatory.
+      customReqs = parsedSuggestion.requirements
+        .filter(nonBlank)
+        .map((req) => ({
+          requirement: String(req).trim(),
+          isMandatory: false,
+        }));
     }
 
     setFormData((prev) => {
@@ -911,6 +1009,9 @@ const JobForm = () => {
         location: prev.location || parsedSuggestion.location || "",
         jobType: prev.jobType || parsedSuggestion.jobType || "full_time",
         duration: prev.duration || parsedSuggestion.duration || "",
+        maxPositions:
+          prev.maxPositions ||
+          (Number(parsedSuggestion.maxPositions) > 0 ? Number(parsedSuggestion.maxPositions) : ""),
         salary: {
           ...prev.salary,
           min: prev.salary?.min || parsedSuggestion.salary?.min || null,
@@ -1018,6 +1119,21 @@ const JobForm = () => {
 
   if (loading) return <LoadingSpinner />;
 
+  // Status options come from the pipeline stages in Settings, so every stage (On Hold, the
+  // conditional closing stages, Pending Approval, custom stages) can be chosen. The server checks
+  // the conditional closing stages and asks for a reason when cancelling.
+  const statusOptions = (() => {
+    const stages = (settings.jobPipelineStages?.length
+      ? [...settings.jobPipelineStages].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      : DEFAULT_STATUS_OPTIONS
+    ).map((stage) => ({ id: stage.id, label: stage.label || stage.id }));
+    // Keep a legacy status (e.g. an old job saved before the pipeline existed) selectable.
+    if (formData.status && !stages.some((stage) => stage.id === formData.status)) {
+      stages.unshift({ id: formData.status, label: formData.status.replace(/_/g, " ") });
+    }
+    return stages;
+  })();
+
   // Calculate hasEligibilityRestrictions - check if ANY filter/requirement is set
   const hasEligibilityRestrictions =
     // Academic requirements
@@ -1070,17 +1186,6 @@ const JobForm = () => {
           </h1>
         </div>
         <div className="flex gap-3">
-          <button
-            onClick={() =>
-              setFormData({
-                ...formData,
-                status: formData.status === "published" ? "draft" : "published",
-              })
-            }
-            className={`btn ${formData.status === "published" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-700"} `}
-          >
-            {formData.status === "published" ? "Published" : "Draft"}
-          </button>
           {isEdit && (
             <button
               type="button"
@@ -2406,6 +2511,43 @@ const JobForm = () => {
                       <option value="master">Master's</option>
                       <option value="any">Any</option>
                     </select>
+                    <div>
+                      <p className="text-[11px] font-medium text-gray-600 mb-1">
+                        Accepted degrees
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {[...new Set([
+                          ANY_GRADUATE,
+                          ...(formData.eligibility.higherEducation?.level === "master"
+                            ? masterDegrees
+                            : formData.eligibility.higherEducation?.level === "bachelor"
+                              ? bachelorDegrees
+                              : [...bachelorDegrees, ...masterDegrees]),
+                          // keep already-chosen degrees visible (e.g. from an AI parse or another level)
+                          ...(formData.eligibility.higherEducation?.acceptedDegrees || []),
+                        ])].map((degree) => {
+                          const accepted =
+                            formData.eligibility.higherEducation?.acceptedDegrees || [];
+                          const selected = accepted.includes(degree);
+                          return (
+                            <button
+                              key={degree}
+                              type="button"
+                              onClick={() => toggleAcceptedDegree(degree)}
+                              className={`px-1.5 py-0.5 rounded text-[10px] transition ${selected ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}
+                            >
+                              {degree}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-1 text-[10px] text-gray-500">
+                        {(formData.eligibility.higherEducation?.acceptedDegrees || []).length === 0 ||
+                        (formData.eligibility.higherEducation?.acceptedDegrees || []).includes(ANY_GRADUATE)
+                          ? "Any degree is accepted: students need at least one degree in their profile."
+                          : `Only students with ${formData.eligibility.higherEducation.acceptedDegrees.join(", ")} are eligible.`}
+                      </p>
+                    </div>
                   </div>
                 )}
               </div>
@@ -3259,17 +3401,16 @@ const JobForm = () => {
                   setFormData({ ...formData, status: e.target.value })
                 }
               >
-                <option value="draft text-gray-600">
-                  Draft (Not visible to students)
-                </option>
-                <option value="application_stage">Open for Applications</option>
-                <option value="hr_shortlisting">HR Shortlisting</option>
-                <option value="interviewing">Interviewing</option>
-                <option value="on_hold">On Hold</option>
-                <option value="closed">Closed / Expired</option>
-                <option value="filled text-purple-600">
-                  Filled / Successful
-                </option>
+                {statusOptions.map((stage) => (
+                  <option key={stage.id} value={stage.id}>
+                    {stage.label}
+                    {stage.id === "draft" ? " (Not visible to students)" : ""}
+                    {stage.id === "closed" ? " (reason required)" : ""}
+                    {CONDITIONAL_CLOSE_STATUSES.includes(stage.id)
+                      ? " (only when its conditions are met)"
+                      : ""}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -3284,7 +3425,8 @@ const JobForm = () => {
                   className={`w-2 h-2 rounded-full animate-pulse ${formData.status === "application_stage" ? "bg-green-500" : "bg-amber-500"}`}
                 />
                 <p className="text-sm font-medium text-gray-600 capitalize">
-                  {formData.status.replace("_", " ")} Mode
+                  {statusOptions.find((stage) => stage.id === formData.status)?.label ||
+                    formData.status.replace(/_/g, " ")}
                 </p>
               </div>
               {saving && (

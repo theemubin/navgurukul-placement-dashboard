@@ -865,6 +865,51 @@ router.get('/:id', auth, async (req, res) => {
   }
 });
 
+// Fields the job form must never overwrite through POST / PUT. They are written by the server
+// itself or by students (FAQ questions, timeline, status history, placement counts, Discord ids),
+// so a coordinator saving an older copy of the form would otherwise erase newer data.
+// Status changes still go through the status checks in the routes below.
+const PROTECTED_JOB_FIELDS = [
+  '_id', '__v', 'id',
+  'createdBy', 'createdAt', 'updatedAt',
+  'questions', 'timeline', 'statusHistory',
+  'placementsCount',
+  'discordThreadId', 'discordMessageId', 'discordThreads',
+  'announcements',
+  // Computed/attached by GET responses, not stored on the job
+  'statusCounts', 'totalApplications', 'applicationCount', 'applicationsCount', 'matchDetails', 'closureOptions'
+];
+
+const stripProtectedJobFields = (body = {}) => {
+  const clean = { ...body };
+  PROTECTED_JOB_FIELDS.forEach((field) => { delete clean[field]; });
+  return clean;
+};
+
+const isBlankText = (value) => !String(value ?? '').trim();
+
+// Drop blank rows the form may send (empty custom requirement / bullet rows) so they don't fail
+// schema validation, and default an empty max positions to 1.
+const normalizeJobInput = (data) => {
+  if (Array.isArray(data.customRequirements)) {
+    data.customRequirements = data.customRequirements
+      .filter((req) => req && !isBlankText(typeof req === 'string' ? req : req.requirement))
+      .map((req) => (typeof req === 'string'
+        ? { requirement: req.trim(), isMandatory: true }
+        : { ...req, requirement: String(req.requirement).trim() }));
+  }
+  ['requirements', 'responsibilities'].forEach((field) => {
+    if (Array.isArray(data[field])) {
+      data[field] = data[field].filter((item) => !isBlankText(item)).map((item) => String(item).trim());
+    }
+  });
+  if ('maxPositions' in data) {
+    const positions = Number(data.maxPositions);
+    data.maxPositions = Number.isFinite(positions) && positions >= 1 ? Math.floor(positions) : 1;
+  }
+  return data;
+};
+
 // Create job (Coordinators only)
 /**
  * @swagger
@@ -913,10 +958,19 @@ router.post('/', auth, authorize('coordinator', 'manager'), [
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const jobData = {
-      ...req.body,
+    const jobData = normalizeJobInput({
+      ...stripProtectedJobFields(req.body),
       createdBy: req.userId
-    };
+    });
+
+    if (jobData.status) {
+      const validStatuses = await Settings.getValidStatuses();
+      if (!validStatuses.includes(jobData.status)) {
+        return res.status(400).json({
+          message: `Invalid status. Valid statuses are: ${validStatuses.join(', ')}`
+        });
+      }
+    }
 
     // If CEFR English is specified in eligibility, remove any duplicate 'English' skill from requiredSkills
     if (jobData.eligibility && (jobData.eligibility.englishSpeaking || jobData.eligibility.englishWriting) && Array.isArray(jobData.requiredSkills)) {
@@ -973,6 +1027,9 @@ router.post('/', auth, authorize('coordinator', 'manager'), [
     res.status(201).json({ message: 'Job created successfully', job });
   } catch (error) {
     console.error('Create job error:', error);
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: error.message, error: error.message });
+    }
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -1011,7 +1068,17 @@ router.put('/:id', auth, authorize('coordinator', 'manager'), async (req, res) =
       return res.status(404).json({ message: 'Job not found' });
     }
 
+    req.body = normalizeJobInput(stripProtectedJobFields(req.body));
+
     const previousStatus = job.status;
+    if (req.body.status && req.body.status !== previousStatus) {
+      const validStatuses = await Settings.getValidStatuses();
+      if (!validStatuses.includes(req.body.status)) {
+        return res.status(400).json({
+          message: `Invalid status. Valid statuses are: ${validStatuses.join(', ')}`
+        });
+      }
+    }
     const isClosingJob = req.body.status === CANCELLED_STATUS && previousStatus !== CANCELLED_STATUS;
     const closeReason = (req.body.notes || '').toString().trim();
     if (isClosingJob && !closeReason) {
