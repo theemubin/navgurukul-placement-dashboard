@@ -8,6 +8,18 @@ export const FINISHED_JOB_STATUSES = ['closed', 'filled', NO_APPLICATIONS_STATUS
 
 export const isFinishedJobStatus = (status) => FINISHED_JOB_STATUSES.includes(status);
 
+// Statuses in which students can apply or show interest (same list as the server and the app).
+export const OPEN_JOB_STATUSES = ['active', 'application_stage', 'hr_shortlisting', 'interviewing'];
+
+/** What to show a student instead of Apply / Show Interest when the job is not open (finished or on hold); null when open. */
+export const jobClosedLabel = (job) => {
+  if (!job || !job.status || OPEN_JOB_STATUSES.includes(job.status)) return null;
+  if (job.status === 'on_hold') return 'On Hold';
+  if (job.status === CANCELLED_STATUS) return 'Job Cancelled';
+  if (job.status === 'filled') return 'Position Filled';
+  return isFinishedJobStatus(job.status) ? 'Applications Closed' : 'Not accepting applications';
+};
+
 // Fallback names when the pipeline stage list isn't loaded.
 const STATUS_LABELS = {
   closed: 'Cancelled',
