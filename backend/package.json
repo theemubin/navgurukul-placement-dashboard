@@ -14,6 +14,7 @@
     "test:discord": "node tests/discord_notifications.test.js",
     "test:dates": "node tests/date_format.test.js",
     "test:interest": "node tests/interest_flow.test.js",
+    "test:app-fields": "node tests/application_student_fields.test.js",
     "test:push": "node tests/push_notifications.test.js",
     "test:mobile-auth": "node tests/mobile_auth.test.js",
     "test:whats-new": "node tests/whats_new.test.js",

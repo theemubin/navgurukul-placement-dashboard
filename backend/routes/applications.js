@@ -327,9 +327,11 @@ router.get('/', auth, async (req, res) => {
       const [applications, total] = await Promise.all([
         Application.find(query)
           .select('student job status applicationType statusHistory currentRound roundResults specialRecommendation feedback createdAt updatedAt')
-          .populate('student', 'firstName lastName email studentProfile.currentModule studentProfile.enrollmentNumber campus')
+          // One populate per path: a second populate('student') without a select
+          // replaces the first and loads the whole User (password hash, aiApiKeys, ...).
           .populate({
             path: 'student',
+            select: 'firstName lastName email studentProfile.currentModule studentProfile.enrollmentNumber campus',
             populate: { path: 'campus', select: 'name' }
           })
           .skip((page - 1) * limit)
@@ -372,9 +374,9 @@ router.get('/', auth, async (req, res) => {
 
     const [applications, total] = await Promise.all([
       Application.find(query)
-        .populate('student', 'firstName lastName email studentProfile.enrollmentNumber campus')
         .populate({
           path: 'student',
+          select: 'firstName lastName email studentProfile.enrollmentNumber campus',
           populate: { path: 'campus', select: 'name' }
         })
         .populate('job', 'title company.name status')
@@ -550,9 +552,9 @@ router.put('/missing-reasons', auth, authorize('coordinator', 'manager'), [
 router.get('/:id', auth, async (req, res) => {
   try {
     const application = await Application.findById(req.params.id)
-      .populate('student', 'firstName lastName email studentProfile campus')
       .populate({
         path: 'student',
+        select: 'firstName lastName email studentProfile campus',
         populate: [
           { path: 'campus', select: 'name' },
           { path: 'studentProfile.skills.skill' }
@@ -789,7 +791,9 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
 
     const application = await Application.findById(req.params.id)
       .populate('job', 'title company.name')
-      .populate('student');
+      // Returned in the response: never load password / aiApiKeys here.
+      // discord.userId is needed by discordService.sendApplicationUpdate to mention the student.
+      .populate('student', 'firstName lastName email campus discord.userId');
 
     if (!application) {
       return res.status(404).json({ message: 'Application not found' });
@@ -1218,9 +1222,9 @@ router.get('/export/csv', auth, authorize('coordinator', 'manager'), async (req,
     }
 
     const rawApplications = await Application.find(query)
-      .populate('student', 'firstName lastName email studentProfile.enrollmentNumber studentProfile.department campus')
       .populate({
         path: 'student',
+        select: 'firstName lastName email studentProfile.enrollmentNumber studentProfile.department studentProfile.linkedIn studentProfile.github studentProfile.portfolio campus',
         populate: { path: 'campus', select: 'name' }
       })
       .populate('job', 'title company.name location jobType');
