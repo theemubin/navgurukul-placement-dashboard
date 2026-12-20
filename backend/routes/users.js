@@ -705,7 +705,7 @@ router.put('/profile/avatar', auth, upload.single('avatar'), async (req, res) =>
     res.json({
       success: true,
       message: 'Profile picture updated successfully',
-      avatar: avatarUrl
+      avatar: user.avatar
     });
   } catch (error) {
     console.error('Avatar upload error:', error);

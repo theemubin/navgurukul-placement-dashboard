@@ -747,6 +747,21 @@ const userSchema = new mongoose.Schema({
       zoho: { type: Map, of: mongoose.Schema.Types.Mixed, default: {} },
       other: { type: Map, of: mongoose.Schema.Types.Mixed, default: {} }
     }
+  },
+
+  // Phones registered for push notifications (student Android app).
+  // Hidden from normal queries; read with .select('+pushTokens').
+  pushTokens: {
+    type: [{
+      _id: false,
+      token: { type: String, required: true },
+      platform: { type: String, default: 'android' },
+      appVersion: String,
+      createdAt: { type: Date, default: Date.now },
+      lastSeenAt: { type: Date, default: Date.now }
+    }],
+    default: undefined,
+    select: false
   }
 }, {
   timestamps: true,
@@ -1083,6 +1098,7 @@ userSchema.statics.syncGharData = async function (email, externalData, options =
 
 // Indexes for frequently queried fields in dashboard stats
 userSchema.index({ role: 1, campus: 1, isActive: 1 });
+userSchema.index({ 'pushTokens.token': 1 }, { sparse: true });
 userSchema.index({ role: 1, 'studentProfile.profileStatus': 1, isActive: 1 });
 userSchema.index({ role: 1, 'studentProfile.currentStatus': 1, isActive: 1 });
 userSchema.index({ role: 1, campus: 1, 'studentProfile.currentStatus': 1, isActive: 1 });
