@@ -15,7 +15,8 @@ module.exports = {
       ],
       steps: [
         'On the website, open My Profile and find "Open For Roles".',
-        'Tick every role you want to hear about, then save your profile.',
+        'Tick every role you want to hear about, then save and submit your profile.',
+        'If your profile was already approved, your campus PoC needs to approve it again after this change.',
         'If you leave it empty, you\'ll keep getting alerts for every new job on your campus.'
       ],
       showMe: { label: 'Open my profile', web: '/student/profile', app: 'profile' }
