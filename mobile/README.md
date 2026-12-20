@@ -26,15 +26,15 @@ every notification it creates for a student also goes to their phone
 
 You need: access to the Firebase project, the Google Cloud project that has the
 website's Google OAuth client (`GOOGLE_CLIENT_ID` on Render), and admin on this
-GitHub repository. **This repository is public: never commit keys, `google-services.json`
-or the keystore.** They go into GitHub secrets only.
+GitHub repository. **This repository is public: never commit the keystore, its passwords or the Firebase
+service-account key.** They go into GitHub secrets only.
 
 ### 1. Firebase: add the Android app (for push)
-1. Firebase console → your project → **Add app → Android**.
-2. Package name: `org.navgurukul.placements`. Nickname: NG Placements. Skip the SHA step for now.
-3. Download **google-services.json**.
-4. GitHub → repository **Settings → Secrets and variables → Actions → New repository secret**:
-   name `GOOGLE_SERVICES_JSON`, value = the whole content of the file.
+Done: the Firebase project is `placements-592dd`, and its `google-services.json` is committed at
+`mobile/android/app/google-services.json` (its values ship inside every APK; they are not a password).
+Restrict its API key in Google Cloud → APIs & Services → Credentials → the "Android key" → Android apps:
+package `org.navgurukul.placements` + the release SHA-1. A `GOOGLE_SERVICES_JSON` repository secret,
+if set, replaces the committed file in CI.
 
 (The backend half — the service-account JSON on Render — is described in `docs/PUSH_NOTIFICATIONS.md`.
 Both must come from the **same** Firebase project.)
