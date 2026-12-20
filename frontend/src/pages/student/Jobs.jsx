@@ -532,13 +532,23 @@ const StudentJobs = () => {
                           
                           <div className="mt-2 text-right">
                             {job.matchDetails?.overallPercentage !== undefined ? (
-                               <div className="flex flex-col items-end">
+                               <div
+                                 className="flex flex-col items-end cursor-help"
+                                 title={[
+                                   'Match score: Skills 40% + Eligibility 40% + Requirements 20%.',
+                                   'It stays at 59% or lower if you miss a mandatory eligibility rule or a must-have (Required) skill. You need 60% to apply directly; below that you can Show Interest.',
+                                   ...(job.matchDetails.capped ? (job.matchDetails.capReasons || []).map(r => `• ${r.message}`) : [])
+                                 ].join('\n')}
+                               >
                                   <span className={`text-2xl font-black ${
                                     job.matchDetails.overallPercentage >= 80 ? 'text-green-600' :
                                     job.matchDetails.overallPercentage >= 60 ? 'text-blue-600' : 'text-amber-500'
                                   }`}>
                                     {job.matchDetails.overallPercentage}<span className="text-xs ml-0.5">% Match</span>
                                   </span>
+                                  {job.matchDetails.capped && (
+                                    <span className="text-[10px] font-semibold text-amber-600">🔒 Capped at 59% · hover to see why</span>
+                                  )}
                                </div>
                             ) : job.matchPercentage !== undefined && (
                                 <span className="text-lg font-black text-primary-600">{job.matchPercentage}%</span>
