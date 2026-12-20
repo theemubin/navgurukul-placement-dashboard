@@ -18,6 +18,9 @@ const MODULE_HIERARCHY = [
 // Proficiency level labels
 const PROFICIENCY_LABELS = ['None', 'Beginner', 'Intermediate', 'Advanced', 'Expert'];
 
+// Highest score when a hard rule fails (mandatory eligibility or a required skill).
+const MATCH_CAP = 59;
+
 /**
  * The student's verified values: Ghar data first, then what the student entered.
  * Uses the User model's resolvedProfile virtual when it is there (mongoose documents);
@@ -117,23 +120,45 @@ function calculateMatch(student, job, options = {}) {
     requirements: 0.2
   };
 
-  // If any mandatory eligibility fails, cap at 59%
-  const eligibilityAllPassed = Object.values(breakdown.eligibility.details)
-    .every(detail => !detail.required || detail.meets);
+  // Hard rules: failing either one keeps the score at 59% at most, so the student
+  // can't apply directly and uses Show Interest instead.
+  //  1. every mandatory eligibility rule is met;
+  //  2. every skill the job marks as required is at the required level.
+  const failedEligibility = Object.values(breakdown.eligibility.details)
+    .filter(detail => detail.required && !detail.meets);
+  const missingRequiredSkills = breakdown.skills.details
+    .filter(skill => skill.required && !skill.meets);
 
   let overallPercentage =
     (breakdown.skills.percentage * weights.skills) +
     (breakdown.eligibility.percentage * weights.eligibility) +
     (breakdown.requirements.percentage * weights.requirements);
 
-  // Cap at 59% if mandatory eligibility not met
-  if (!eligibilityAllPassed) {
-    overallPercentage = Math.min(overallPercentage, 59);
+  const capReasons = [];
+  if (failedEligibility.length > 0) {
+    capReasons.push({
+      type: 'eligibility',
+      message: `Eligibility not met: ${failedEligibility.map(d => d.message).join('; ')}`
+    });
+  }
+  if (missingRequiredSkills.length > 0) {
+    capReasons.push({
+      type: 'required_skills',
+      message: `Must-have skill${missingRequiredSkills.length > 1 ? 's' : ''} below the required level: ${missingRequiredSkills
+        .map(skill => `${skill.skillName} (need ${skill.requiredLevelLabel}, you have ${skill.studentLevelLabel})`).join(', ')}`
+    });
+  }
+  const uncapped = Math.round(overallPercentage);
+  if (capReasons.length > 0) {
+    overallPercentage = Math.min(overallPercentage, MATCH_CAP);
   }
 
   return {
     overallPercentage: Math.round(overallPercentage),
     canApply: overallPercentage >= 60,
+    capped: capReasons.length > 0,
+    uncappedPercentage: uncapped,
+    capReasons,
     breakdown,
     summary: generateSummary(breakdown, overallPercentage)
   };
@@ -750,6 +775,12 @@ function generateSummary(breakdown, overallPercentage) {
     messages.push(`✅ All eligibility criteria met`);
   }
 
+  // Must-have skills
+  const missingRequired = breakdown.skills.details.filter(s => s.required && !s.meets);
+  if (missingRequired.length > 0) {
+    messages.push(`🔒 Score kept at ${MATCH_CAP}% until you reach the required level in: ${missingRequired.map(s => s.skillName).join(', ')}`);
+  }
+
   // Overall status
   if (overallPercentage >= 80) {
     messages.unshift('🎯 Excellent match!');
@@ -779,5 +810,6 @@ module.exports = {
   calculateRequirementsMatch,
   getJobsWithMatch,
   MODULE_HIERARCHY,
-  PROFICIENCY_LABELS
+  PROFICIENCY_LABELS,
+  MATCH_CAP
 };

@@ -130,8 +130,21 @@ const section = (t) => say(`\n${t}`);
   section('Custom requirements and weighting');
   m = await match({ customRequirements: [{ requirement: 'Own laptop', isMandatory: true }, { requirement: 'Can relocate', isMandatory: true }] });
   check('unanswered requirements do not lower the score', m.breakdown.requirements.percentage === 100 && m.breakdown.requirements.pending === true && m.overallPercentage === 100);
+  m = await match({ requiredSkills: [{ skill: sql._id, proficiencyLevel: 1, required: false }] });
+  check('missing an optional skill, eligible: 0×40% + 100×40% + 100×20% = 60% (can apply)', m.overallPercentage === 60 && m.canApply && !m.capped, String(m.overallPercentage));
+
+  section('Must-have (required) skills keep the score at 59%');
   m = await match({ requiredSkills: [{ skill: sql._id, proficiencyLevel: 1, required: true }] });
-  check('missing every skill, eligible: 0×40% + 100×40% + 100×20% = 60% (can apply)', m.overallPercentage === 60 && m.canApply, String(m.overallPercentage));
+  check('missing a required skill: 60% becomes 59%, cannot apply directly', m.overallPercentage === 59 && !m.canApply && m.uncappedPercentage === 60, `${m.overallPercentage} / ${m.uncappedPercentage}`);
+  check('says why: names the skill, the level needed and the student\'s level', m.capped && m.capReasons.length === 1 && m.capReasons[0].type === 'required_skills'
+    && /SQL \(need Beginner, you have None\)/.test(m.capReasons[0].message), JSON.stringify(m.capReasons));
+  check('summary tells the student the score stays at 59%', m.summary.some(line => /kept at 59%/.test(line) && /SQL/.test(line)), JSON.stringify(m.summary));
+  m = await match({ requiredSkills: [{ skill: react._id, proficiencyLevel: 4, required: true }, { skill: sql._id, proficiencyLevel: 1, required: false }] });
+  check('required skill below level (React 3, need 4) also caps', m.overallPercentage <= 59 && m.capReasons.some(r => r.type === 'required_skills'));
+  m = await match({ requiredSkills: [{ skill: react._id, proficiencyLevel: 2, required: true }, { skill: sql._id, proficiencyLevel: 1, required: false }] });
+  check('required skill met, optional one missing: not capped (87%)', !m.capped && m.overallPercentage === 87, `${m.overallPercentage}`);
+  m = await match({ requiredSkills: [{ skill: sql._id, proficiencyLevel: 1, required: true }], eligibility: { campuses: [delhi._id] } });
+  check('both rules failing give both reasons', m.capReasons.map(r => r.type).join(',') === 'eligibility,required_skills', JSON.stringify(m.capReasons.map(r => r.type)));
   m = await match({ requiredSkills: [{ skill: react._id, proficiencyLevel: 1, required: true }], eligibility: { campuses: [delhi._id] } });
   check('all skills but a failed eligibility rule is capped at 59%', m.overallPercentage === 59 && !m.canApply, String(m.overallPercentage));
 

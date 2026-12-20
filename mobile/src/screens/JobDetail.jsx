@@ -281,6 +281,33 @@ export default function JobDetail() {
                     {matchDetails.overallPercentage}%
                   </span>
                 </div>
+                {matchDetails.capped && (
+                  <p className="mt-2 rounded-lg bg-orange-50 px-3 py-2 text-xs text-orange-800">
+                    🔒 Kept at 59% because {matchDetails.capReasons?.some((r) => r.type === 'required_skills') && matchDetails.capReasons?.some((r) => r.type === 'eligibility')
+                      ? 'you miss a must-have skill and an eligibility rule'
+                      : matchDetails.capReasons?.some((r) => r.type === 'required_skills') ? 'a must-have skill is below the level the job needs' : 'you miss an eligibility rule'}.
+                    {' '}You can still show interest.
+                  </p>
+                )}
+                <details className="mt-2 text-xs text-gray-600">
+                  <summary className="cursor-pointer font-semibold text-primary-700">How is this calculated?</summary>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                    <li>Skills 40% + Eligibility 40% + Requirements 20%.</li>
+                    <li>The score stays at 59% or lower if you miss a mandatory eligibility rule, or a skill marked "Required" is below the level the job asks for.</li>
+                    <li>You need 60% to apply directly. Below that, show interest and your Campus PoC decides.</li>
+                  </ul>
+                  {matchDetails.capped && matchDetails.capReasons?.length > 0 && (
+                    <>
+                      <p className="mt-2 font-semibold text-gray-700">For this job</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                        {matchDetails.capReasons.map((r) => <li key={r.type}>{r.message}</li>)}
+                      </ul>
+                      {matchDetails.uncappedPercentage > matchDetails.overallPercentage && (
+                        <p className="mt-1">Without this rule your score would be {matchDetails.uncappedPercentage}%.</p>
+                      )}
+                    </>
+                  )}
+                </details>
                 {gaps.length > 0 ? (
                   <>
                     <p className="mt-2 text-xs font-semibold text-gray-500">What you are missing</p>
