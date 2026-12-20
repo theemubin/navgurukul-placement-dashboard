@@ -22,6 +22,7 @@ const { notifyStudentsOfNewJob, notifyApplicantsOfJobStatus } = require('../serv
 const cacheService = require('../services/redisCacheService');
 const multer = require('multer');
 const { formatDisplayDate } = require('../utils/dateFormat');
+const { normalizeApplicationStatus, invalidStatusMessage, FINAL_APPLICATION_STATUSES, STATUSES_REQUIRING_NOTE } = require('../constants/applicationStatuses');
 
 const VALID_JOB_TYPES = new Set(['full_time', 'part_time', 'internship', 'contract', 'paid_project']);
 const VALID_CEFR_LEVELS = new Set(['', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
@@ -1264,7 +1265,7 @@ router.put('/:id', auth, authorize('coordinator', 'manager'), async (req, res) =
 router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async (req, res) => {
   try {
     const jobId = req.params.id;
-    const { applicationIds = [], action, status, advanceBy = 1, generalFeedback, perApplicationFeedbacks = {} } = req.body;
+    const { applicationIds = [], action, status: requestedStatus, advanceBy = 1, generalFeedback, perApplicationFeedbacks = {} } = req.body;
 
     const job = await Job.findById(jobId);
     if (!job) return res.status(404).json({ message: 'Job not found' });
@@ -1273,21 +1274,45 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
       return res.status(400).json({ message: 'No applicationIds provided' });
     }
 
-    const statusRequiresNote = ['selected', 'rejected'];
+    // No status means "feedback only". 'filled' (a job stage) is stored as 'selected';
+    // job-only stages (closed, on_hold, draft, ...) are refused.
+    const hasStatus = action === 'set_status' && requestedStatus !== undefined && requestedStatus !== null && String(requestedStatus).trim() !== '';
+    const status = hasStatus ? normalizeApplicationStatus(requestedStatus) : undefined;
+    if (hasStatus && !status) {
+      return res.status(400).json({ message: invalidStatusMessage(requestedStatus) });
+    }
+
+    // Final outcomes (selected, rejected, withdrawn) are left alone unless the caller explicitly
+    // sends force: true, so ticking such a row in a bulk action does not move it back into the pipeline.
+    const force = req.body.force === true;
+    const feedbackFor = (appId) => (perApplicationFeedbacks && perApplicationFeedbacks[appId] ? perApplicationFeedbacks[appId] : generalFeedback);
+
+    const validIds = applicationIds.filter(id => require('mongoose').Types.ObjectId.isValid(id));
+    const loaded = await Application.find({ _id: { $in: validIds }, job: jobId }).populate('student', 'firstName lastName discord');
+    const applicationsById = new Map(loaded.map(a => [a._id.toString(), a]));
+    const isSkipped = (application) => (FINAL_APPLICATION_STATUSES.includes(application.status) || application.status === 'closed') && !force;
+
+    // Validate the whole batch before saving anything, so a missing note does not leave it half applied.
+    if (status && STATUSES_REQUIRING_NOTE.includes(status)) {
+      const missingNote = loaded.filter(a => !isSkipped(a) && !(feedbackFor(a._id.toString()) || '').toString().trim());
+      if (missingNote.length > 0) {
+        return res.status(400).json({
+          message: `A coordinator note is required when marking an application as ${status}. Missing for ${missingNote.length} application${missingNote.length !== 1 ? 's' : ''}; nothing was changed.`,
+          missingNoteFor: missingNote.map(a => a._id)
+        });
+      }
+    }
 
     let updated = 0;
+    let skipped = 0;
     const affectedStudents = [];
 
     for (const appId of applicationIds) {
-      const application = await Application.findById(appId).populate('student', 'firstName lastName discord');
+      const application = applicationsById.get(String(appId));
       if (!application) continue;
-      if (application.job.toString() !== jobId.toString()) continue;
 
-      // Skip updating final-state applications unless force flag is set (default force to true for explicit coordinator actions)
-      const finalStates = ['selected', 'withdrawn', 'rejected', 'closed'];
-      const force = req.body.force !== undefined ? !!req.body.force : true;
-      if (finalStates.includes(application.status) && !force) {
-        // Do not override final states; continue to next application
+      if (isSkipped(application)) {
+        skipped++;
         continue;
       }
 
@@ -1295,16 +1320,17 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
       if (action === 'set_status') {
         // If status provided, update it; otherwise we may only be adding feedback without changing status
         if (status) {
-          const feedbackToApply = perApplicationFeedbacks && perApplicationFeedbacks[appId] ? perApplicationFeedbacks[appId] : generalFeedback;
-          if (statusRequiresNote.includes(status) && !(feedbackToApply || '').toString().trim()) {
-            return res.status(400).json({ message: `A coordinator note is required when marking an application as ${status}.` });
-          }
+          const feedbackToApply = feedbackFor(appId);
 
           application.statusHistory = application.statusHistory || [];
           application.statusHistory.push({ status, changedAt: new Date(), changedBy: req.userId, comment: (feedbackToApply || '').toString().trim() });
           application.status = status;
           if (feedbackToApply) {
             application.statusComment = feedbackToApply;
+          }
+          // A rejection with a reason no longer needs one (see GET /applications/missing-reasons).
+          if (status === 'rejected' && (feedbackToApply || '').toString().trim() && application.needsRejectionReason) {
+            application.needsRejectionReason = undefined;
           }
 
           // If moving to in_progress/interviewing, handle round setting
@@ -1470,7 +1496,7 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
     }
 
     await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
-    res.json({ message: 'Bulk update completed', updated });
+    res.json({ message: 'Bulk update completed', updated, skipped });
   } catch (error) {
     console.error('Bulk update error:', error);
     res.status(500).json({ message: error.message || 'Server error during bulk update' });

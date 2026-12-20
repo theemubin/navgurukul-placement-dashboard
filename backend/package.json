@@ -20,6 +20,7 @@
     "test:whats-new": "node tests/whats_new.test.js",
     "test:job-notifications": "node tests/job_notifications.test.js",
     "test:job-form": "node tests/job_form.test.js",
+    "test:application-statuses": "node tests/application_statuses.test.js",
     "test:student-profile": "node tests/student_profile.test.js",
     "repair:lost-status-updates": "node scripts/repair-lost-application-status-updates.js",
     "migrate:skill-ids": "node scripts/migrate_skill_ids.js",
