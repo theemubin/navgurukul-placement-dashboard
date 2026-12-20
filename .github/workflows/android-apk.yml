@@ -7,7 +7,7 @@
 # - "Run workflow" (Actions tab) builds on demand with a version name you choose.
 #
 # Repository secrets (Settings -> Secrets and variables -> Actions):
-#   GOOGLE_SERVICES_JSON       contents of google-services.json from Firebase (needed for push)
+#   GOOGLE_SERVICES_JSON       optional: replaces the committed mobile/android/app/google-services.json
 #   ANDROID_KEYSTORE_BASE64    release keystore, base64-encoded (needed for a release build)
 #   ANDROID_KEYSTORE_PASSWORD  keystore password
 #   ANDROID_KEY_ALIAS          key alias
@@ -86,11 +86,14 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          # The secret, when set, replaces the committed android/app/google-services.json.
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            echo "google-services.json added: push notifications enabled"
+            echo "google-services.json from secret: push notifications enabled"
+          elif [ -f android/app/google-services.json ]; then
+            echo "Using the committed google-services.json: push notifications enabled"
           else
-            echo "::warning::GOOGLE_SERVICES_JSON secret is not set: this APK will not receive push notifications"
+            echo "::warning::No google-services.json: this APK will not receive push notifications"
           fi
 
       - name: Add signing key
