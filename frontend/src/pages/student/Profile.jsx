@@ -56,6 +56,32 @@ const normalizeCefrLevel = (value) => {
 };
 
 const cefrLevels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+
+// Never kept in the browser draft or sent from the profile Save: resumes have
+// their own upload/delete flows, status fields belong to the server, and skills
+// / Ghar-verified values must always come fresh from the server.
+const DRAFT_EXCLUDED_FIELDS = [
+  'resumeLink', 'resume', 'resumes', 'profileStatus', 'revisionNotes',
+  'technicalSkills', 'softSkills', 'officeSkills', 'readTheoryLevel', 'atCoderRating'
+];
+const GHAR_LOCKED_FIELDS = {
+  isNameVerified: ['firstName', 'lastName'],
+  isPhoneVerified: ['phone'],
+  isGenderVerified: ['gender'],
+  isSchoolVerified: ['currentSchool'],
+  isJoiningDateVerified: ['joiningDate'],
+  isModuleVerified: ['currentModule'],
+  isEnglishVerified: ['englishProficiency']
+};
+const gharLockedFields = (resolvedProfile) => Object.entries(GHAR_LOCKED_FIELDS)
+  .filter(([flag]) => resolvedProfile?.[flag])
+  .flatMap(([, fields]) => fields);
+
+const buildDraft = (formData) => {
+  const draft = { ...formData };
+  DRAFT_EXCLUDED_FIELDS.forEach((field) => { delete draft[field]; });
+  return { ...draft, savedAt: new Date().toISOString() };
+};
 const cefrDescriptions = {
   'A1': 'Beginner',
   'A2': 'Elementary',
@@ -163,7 +189,6 @@ const StudentProfile = () => {
     officeSkills: [],
     profileStatus: 'draft',
     revisionNotes: '',
-    resumeLink: '',
     houseName: '',
     councilService: [],
     discord: { userId: '', username: '' },
@@ -195,7 +220,7 @@ const StudentProfile = () => {
 
     setHasUnsavedChanges(true);
     try {
-      localStorage.setItem(draftStorageKey, JSON.stringify(formData));
+      localStorage.setItem(draftStorageKey, JSON.stringify(buildDraft(formData)));
     } catch (error) {
       console.warn('Unable to save profile draft locally:', error);
     }
@@ -314,7 +339,6 @@ const StudentProfile = () => {
         officeSkills: Array.isArray(data.studentProfile?.officeSkills) ? data.studentProfile.officeSkills : [],
         profileStatus: data.studentProfile?.profileStatus || 'draft',
         revisionNotes: data.studentProfile?.revisionNotes || '',
-        resumeLink: data.studentProfile?.resumeLink || '',
         houseName: data.studentProfile?.houseName || '',
         councilService: data.studentProfile?.councilService || [],
         discord: {
@@ -362,16 +386,28 @@ const StudentProfile = () => {
         setAtsResult(null);
       }
 
-      if (localDraft && typeof localDraft === 'object') {
+      // Only restore a browser draft saved after the server profile last
+      // changed; an older draft would overwrite newer server data.
+      const draftSavedAt = localDraft?.savedAt ? new Date(localDraft.savedAt).getTime() : NaN;
+      const serverUpdatedAt = data?.updatedAt ? new Date(data.updatedAt).getTime() : 0;
+      const draftIsFresh = localDraft && typeof localDraft === 'object'
+        && Number.isFinite(draftSavedAt) && draftSavedAt > serverUpdatedAt;
+
+      if (draftIsFresh) {
+        const restorable = { ...localDraft };
+        delete restorable.savedAt;
+        [...DRAFT_EXCLUDED_FIELDS, ...gharLockedFields(data.resolvedProfile)]
+          .forEach((field) => { delete restorable[field]; });
         setFormData(prev => ({
           ...prev,
-          ...localDraft,
-          higherEducation: normalizeHigherEducation(localDraft.higherEducation ?? prev.higherEducation),
-          profileStatus: data.studentProfile?.profileStatus || prev.profileStatus,
-          revisionNotes: data.studentProfile?.revisionNotes || prev.revisionNotes
+          ...restorable,
+          higherEducation: normalizeHigherEducation(restorable.higherEducation ?? prev.higherEducation)
         }));
         setHasUnsavedChanges(true);
       } else {
+        if (localDraft) {
+          try { localStorage.removeItem(draftStorageKey); } catch (error) { /* ignore */ }
+        }
         setHasUnsavedChanges(false);
       }
       setProfileHydrated(true);
@@ -494,7 +530,7 @@ const StudentProfile = () => {
       if (data[0]?.Status === "Success" && data[0]?.PostOffice?.length > 0) {
         const po = data[0].PostOffice[0];
         const pincode = po.Pincode;
-        const district = po
+        const district = po.District || '';
         const updated = [...formData.higherEducation];
         updated[index].pincode = pincode;
         updated[index].district = district;
@@ -571,46 +607,27 @@ const StudentProfile = () => {
     }
   };
 
+  // What the profile Save sends: no resume fields (own flows), no server-owned
+  // status fields, no Ghar-verified (locked) fields, and no pending legacy
+  // skills that were only merged in for display.
+  const buildProfilePayload = () => {
+    const payload = {
+      ...formData,
+      campus: selectedCampus,
+      higherEducation: normalizeHigherEducation(formData.higherEducation),
+      technicalSkills: (formData.technicalSkills || []).filter((skill) => !skill.pendingApproval)
+    };
+    ['resumeLink', 'resume', 'resumes', 'profileStatus', 'revisionNotes', 'readTheoryLevel', 'atCoderRating',
+      ...gharLockedFields(profile?.resolvedProfile)]
+      .forEach((field) => { delete payload[field]; });
+    return payload;
+  };
+
   const handleSave = async (e) => {
     e?.preventDefault();
     setSaving(true);
     try {
-      // Validate resume link before saving if present
-      const url = formData.resumeLink && formData.resumeLink.trim();
-      if (url) {
-        // If we've already checked and it's false, block save
-        if (resumeLinkStatus.checked && !resumeLinkStatus.ok) {
-          toast.error('Resume link is not accessible. Please fix or remove it before saving.');
-          setSaving(false);
-          return;
-        }
-        // If not checked yet, perform a check now
-        if (!resumeLinkStatus.checked) {
-          try {
-            const res = await utilsAPI.checkUrl(url);
-            const ok = res.data?.ok === true;
-            setResumeLinkStatus({ checked: true, ok, status: res.data?.status });
-            if (!ok) {
-              toast.error('Resume link is not accessible. Please fix or remove it before saving.');
-              setSaving(false);
-              return;
-            }
-          } catch (err) {
-            toast.error('Error checking resume link. Please try again.');
-            setSaving(false);
-            return;
-          }
-        }
-      }
-
-      // Include campus and gender in the profile update
-      const profileData = {
-        ...formData,
-        campus: selectedCampus,
-        gender: formData.gender,
-        higherEducation: normalizeHigherEducation(formData.higherEducation)
-      };
-      await userAPI.updateProfile(profileData);
+      await userAPI.updateProfile(buildProfilePayload());
       toast.success('Profile updated successfully');
       updateUser({ firstName: formData.firstName, lastName: formData.lastName });
       localStorage.removeItem(draftStorageKey);
@@ -646,12 +663,7 @@ const StudentProfile = () => {
     try {
       // Save profile first to persist any changes (e.g., soft skills) before submission
       try {
-        await userAPI.updateProfile({
-          ...formData,
-          campus: selectedCampus,
-          gender: formData.gender,
-          higherEducation: normalizeHigherEducation(formData.higherEducation)
-        });
+        await userAPI.updateProfile(buildProfilePayload());
         toast.success('Profile saved');
         localStorage.removeItem(draftStorageKey);
         setHasUnsavedChanges(false);
@@ -770,7 +782,7 @@ const StudentProfile = () => {
   const handleRatingChange = (category, skillId, rating) => {
     const field = category === 'technical' ? 'technicalSkills' : (category === 'soft_skill' ? 'softSkills' : 'officeSkills');
     const updated = formData[field].map(s =>
-      (s.skillId === skillId || s.skillName === skillId) ? { ...s, selfRating: rating } : s
+      (s.skillId === skillId || s.skillName === skillId) ? { ...s, selfRating: rating, pendingApproval: false } : s
     );
     setFormData({ ...formData, [field]: updated });
   };
@@ -917,11 +929,11 @@ const StudentProfile = () => {
         form={hasUnsavedChanges ? 'profile-form' : undefined}
         type={hasUnsavedChanges ? 'submit' : 'button'}
         onClick={hasUnsavedChanges ? undefined : handleSubmitForApproval}
-        disabled={saving || submitting || formData.profileStatus === 'pending_approval'}
+        disabled={saving || submitting || formData.profileStatus === 'pending_approval' || (formData.profileStatus === 'approved' && !hasUnsavedChanges)}
         className={`btn btn-primary flex items-center gap-2 shadow-lg hover:shadow-xl transition-all ${className}`}
       >
         <Save className="w-4 h-4" />
-        {saving ? 'Saving...' : submitting ? 'Submitting...' : formData.profileStatus === 'pending_approval' ? 'Pending Review' : hasUnsavedChanges ? 'Save Changes' : 'Submit for Approval'}
+        {saving ? 'Saving...' : submitting ? 'Submitting...' : formData.profileStatus === 'pending_approval' ? 'Pending Review' : hasUnsavedChanges ? 'Save Changes' : formData.profileStatus === 'approved' ? 'Approved' : 'Submit for Approval'}
       </button>
     ) : null
   );
@@ -2040,6 +2052,11 @@ const StudentProfile = () => {
                                   className="w-4 h-4 text-primary-600 rounded"
                                 />
                                 <span className={`font-medium ${isSelected ? 'text-primary-700' : 'text-gray-700'}`}>{skill.name}</span>
+                                {existingSkill?.pendingApproval && (
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-800" title="Waiting for Campus PoC approval. Rate it to add it to your own skills.">
+                                    Pending approval
+                                  </span>
+                                )}
                               </label>
                               {isSelected && (
                                 <div className="flex items-center gap-2 group relative">
