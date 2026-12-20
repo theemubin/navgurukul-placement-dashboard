@@ -712,6 +712,7 @@ const userSchema = new mongoose.Schema({
         currentModule: { value: String, lastUpdated: Date },
         currentStatus: { value: String, lastUpdated: Date },
         admissionDate: { value: Date, lastUpdated: Date },
+        dateOfPlacement: { value: Date, lastUpdated: Date },
         gender: { value: String, lastUpdated: Date },
         englishSpeaking: { value: String, lastUpdated: Date },
         englishWriting: { value: String, lastUpdated: Date },
@@ -797,6 +798,14 @@ const normalizeCefrLevel = (value) => {
   return match ? match[2] : compact;
 };
 
+const normalizeGender = (value) => {
+  const v = String(value || '').trim().toLowerCase();
+  if (!v) return '';
+  if (v === 'male' || v === 'm') return 'male';
+  if (v === 'female' || v === 'f') return 'female';
+  return 'other';
+};
+
 userSchema.virtual('resolvedProfile').get(function () {
   if (this.role !== 'student') return null;
 
@@ -811,7 +820,7 @@ userSchema.virtual('resolvedProfile').get(function () {
     currentStatus: normalizeStudentPlacementStatus(ghar.currentStatus?.value)
       || normalizeStudentPlacementStatus(local.currentStatus)
       || 'Active',
-    gender: (ghar.gender?.value || this.gender || '').toLowerCase(),
+    gender: ghar.gender?.value ? normalizeGender(ghar.gender.value) : (this.gender || '').toLowerCase(),
     englishSpeaking: normalizeCefrLevel(ghar.englishSpeaking?.value || local.englishProficiency?.speaking || ''),
     englishWriting: normalizeCefrLevel(ghar.englishWriting?.value || local.englishProficiency?.writing || ''),
     hometown: ghar.hometown?.value || local.hometown || null,
@@ -933,7 +942,9 @@ userSchema.statics.syncGharData = async function (email, externalData, options =
   const joinDateValue = externalData.Joining_Date || externalData.Admission_Date || externalData.Date_of_Joining;
   if (joinDateValue) {
     const jd = new Date(joinDateValue);
-    if (!isNaN(jd.getTime())) gharData.joiningDate = { value: jd, lastUpdated: now };
+    // Stored as admissionDate: that is the schema field resolvedProfile and
+    // isJoiningDateVerified read (a 'joiningDate' key was silently dropped).
+    if (!isNaN(jd.getTime())) gharData.admissionDate = { value: jd, lastUpdated: now };
   }
 
   const dobValue = externalData.Date_of_Birth || externalData.DOB;
@@ -1033,8 +1044,8 @@ userSchema.statics.syncGharData = async function (email, externalData, options =
   // -----------------------------------------------------------------------
 
   // Joining date → used by batch year filter
-  if (gharData.joiningDate?.value) {
-    user.studentProfile.joiningDate = gharData.joiningDate.value;
+  if (gharData.admissionDate?.value) {
+    user.studentProfile.joiningDate = gharData.admissionDate.value;
   }
 
   // School → used by school filter
@@ -1053,8 +1064,11 @@ userSchema.statics.syncGharData = async function (email, externalData, options =
   }
 
   // Gender → top-level user field
+  // Ghar may send values outside the User gender enum (e.g. "Transgender");
+  // the raw value stays in externalData.ghar.gender, the top-level field gets
+  // the nearest enum value so the whole sync doesn't fail validation.
   if (gharData.gender?.value) {
-    user.gender = gharData.gender.value.toLowerCase();
+    user.gender = normalizeGender(gharData.gender.value);
   }
 
   // Phone → top-level user field
@@ -1112,5 +1126,7 @@ User.STUDENT_PLACEMENT_STATUSES = STUDENT_PLACEMENT_STATUSES;
 User.normalizeStudentPlacementStatus = normalizeStudentPlacementStatus;
 User.getStudentPlacementStatusAliases = getStudentPlacementStatusAliases;
 User.resolveGharStatusValue = resolveGharStatusValue;
+User.normalizeCefrLevel = normalizeCefrLevel;
+User.normalizeGender = normalizeGender;
 
 module.exports = User;

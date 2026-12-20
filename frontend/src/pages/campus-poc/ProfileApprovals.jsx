@@ -213,6 +213,7 @@ const ProfileApprovals = () => {
       degree: student.degree || {},
       // Skills
       technicalSkills: sp.technicalSkills || student.technicalSkills || [],
+      officeSkills: Array.isArray(sp.officeSkills) ? sp.officeSkills : [],
       softSkillsArray,
       softSkillsMap,
       snapshotSoftSkillsArray: snapshotSoftArray,
@@ -227,6 +228,12 @@ const ProfileApprovals = () => {
       snapshotLanguages: (sp.lastApprovedSnapshot && sp.lastApprovedSnapshot.languages) || [],
       // Council service
       councilService: sp.councilService || [],
+      // House, links and about
+      houseName: sp.houseName || '',
+      linkedIn: sp.linkedIn || '',
+      github: sp.github || '',
+      portfolio: sp.portfolio || '',
+      about: sp.about || '',
       // Profile status
       profileStatus: sp.profileStatus || 'draft',
       lastSubmittedAt: sp.lastSubmittedAt,
@@ -258,18 +265,59 @@ const ProfileApprovals = () => {
     return fields.some(field => hasChanged(currentObj[field], snapshotObj[field]));
   };
 
+  // Compare lists of profile entries ignoring database ids and bookkeeping
+  // fields (ids change and timestamps differ even when the content is equal).
+  const LIST_META_KEYS = new Set(['_id', 'id', '__v', 'addedAt', 'createdAt', 'updatedAt', 'approvedBy', 'approvedAt', 'uploadedAt']);
+  const normalizeForDiff = (value) => {
+    if (value === null || value === undefined || value === '' || value === false) return undefined;
+    if (Array.isArray(value)) {
+      const arr = value.map(normalizeForDiff).filter((v) => v !== undefined);
+      return arr.length ? arr : undefined;
+    }
+    if (typeof value === 'object') {
+      const out = {};
+      Object.keys(value).sort().forEach((key) => {
+        if (LIST_META_KEYS.has(key)) return;
+        const v = normalizeForDiff(value[key]);
+        if (v !== undefined) out[key] = v;
+      });
+      return Object.keys(out).length ? out : undefined;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
+      // Dates compare by day
+      return /^\d{4}-\d{2}-\d{2}T/.test(trimmed) ? trimmed.slice(0, 10) : trimmed;
+    }
+    return value;
+  };
+  const listChanged = (current, snapshot) => JSON.stringify(normalizeForDiff(current) ?? null) !== JSON.stringify(normalizeForDiff(snapshot) ?? null);
+  const skillsChanged = (current, snapshot) => listChanged(
+    (current || []).map((s) => ({ n: s.skillName, r: s.selfRating })),
+    (snapshot || []).map((s) => ({ n: s.skillName, r: s.selfRating }))
+  );
+
   const getChangedSections = (student) => {
     if (!student) return [];
     const profileData = getProfileData(student);
     const changedSections = [];
+    const snap = profileData.lastApprovedSnapshot;
+    // Nothing to compare against until the profile has been approved once.
+    if (!snap) return changedSections;
+    if (hasChanged(profileData.houseName, snap.houseName)) changedSections.push('House');
+    if (['linkedIn', 'github', 'portfolio', 'about'].some((f) => listChanged(profileData[f], snap[f]))) changedSections.push('Links & About');
+    if (skillsChanged(profileData.officeSkills, snap.officeSkills)) changedSections.push('Office Skills');
     if (JSON.stringify(profileData.technicalSkills.map(s => ({ n: s.skillName, r: s.selfRating }))) !== JSON.stringify((profileData.lastApprovedSnapshot?.technicalSkills || []).map(s => ({ n: s.skillName, r: s.selfRating })))) changedSections.push('Technical Skills');
     if (JSON.stringify(profileData.softSkillsArray.map(s => ({ n: s.skillName, r: s.selfRating }))) !== JSON.stringify((profileData.lastApprovedSnapshot?.softSkills || profileData.lastApprovedSnapshot?.softSkillsArray || []).map(s => ({ n: s.skillName, r: s.selfRating })))) changedSections.push('Soft Skills');
     if (hasChanged(profileData.englishProficiency.speaking, profileData.lastApprovedSnapshot?.englishProficiency?.speaking) || hasChanged(profileData.englishProficiency.writing, profileData.lastApprovedSnapshot?.englishProficiency?.writing)) changedSections.push('English');
-    if (JSON.stringify(profileData.higherEducation) !== JSON.stringify(profileData.lastApprovedSnapshot?.higherEducation || [])) changedSections.push('Higher Education');
-    if (JSON.stringify(profileData.languages) !== JSON.stringify(profileData.snapshotLanguages || [])) changedSections.push('Languages');
-    if (JSON.stringify(profileData.courses) !== JSON.stringify(profileData.lastApprovedSnapshot?.courses || [])) changedSections.push('Courses');
-    if (JSON.stringify(profileData.councilService) !== JSON.stringify(profileData.lastApprovedSnapshot?.councilService || [])) changedSections.push('Council Service');
-    if (JSON.stringify(profileData.openForRoles) !== JSON.stringify(profileData.lastApprovedSnapshot?.openForRoles || [])) changedSections.push('Open For Roles');
+    if (listChanged(profileData.higherEducation, snap.higherEducation)) changedSections.push('Higher Education');
+    if (listChanged(profileData.languages, profileData.snapshotLanguages)) changedSections.push('Languages');
+    if (listChanged(profileData.courses, snap.courses)) changedSections.push('Courses');
+    if (listChanged(
+      (profileData.councilService || []).map(({ status, ...rest }) => rest),
+      (snap.councilService || []).map(({ status, ...rest }) => rest)
+    )) changedSections.push('Council Service');
+    if (listChanged(profileData.openForRoles, snap.openForRoles)) changedSections.push('Open For Roles');
     return changedSections;
   };
 
@@ -595,8 +643,57 @@ const ProfileApprovals = () => {
                     snapshotValue={profileData.lastApprovedSnapshot?.gender}
                     className="capitalize"
                   />
+                  <RenderField
+                    label="House"
+                    value={profileData.houseName}
+                    snapshotValue={profileData.lastApprovedSnapshot?.houseName}
+                  />
                 </div>
               </div>
+
+              {/* Links & About */}
+              {(profileData.linkedIn || profileData.github || profileData.portfolio || profileData.about) && (
+                <div className="mb-6">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-3 border-b pb-2">Links &amp; About</h3>
+                  <div className="grid grid-cols-2 gap-4">
+                    {[
+                      { key: 'linkedIn', label: 'LinkedIn' },
+                      { key: 'github', label: 'GitHub' },
+                      { key: 'portfolio', label: 'Portfolio' }
+                    ].map(({ key, label }) => {
+                      const value = profileData[key];
+                      const snapshotValue = profileData.lastApprovedSnapshot?.[key];
+                      const changed = hasChanged(value, snapshotValue);
+                      const href = value && /^https?:\/\//i.test(value) ? value : (value ? `https://${value}` : '');
+                      return (
+                        <div key={key}>
+                          <span className="text-sm text-gray-500">{label}</span>
+                          <div className={`font-medium break-all ${changed ? 'bg-yellow-50 border-l-2 border-yellow-400 pl-2 py-1' : ''}`}>
+                            {value ? (
+                              <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline">{value}</a>
+                            ) : (
+                              <span className="text-gray-900">Not provided</span>
+                            )}
+                            {changed && snapshotValue && (
+                              <div className="text-xs text-red-500 mt-0.5"><span className="line-through opacity-75">{snapshotValue}</span></div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {profileData.about && (
+                    <div className="mt-4">
+                      <RenderField
+                        label="About"
+                        value={profileData.about}
+                        snapshotValue={profileData.lastApprovedSnapshot?.about}
+                        className="whitespace-pre-line"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Hometown */}
               <div className="mb-6">
@@ -807,6 +904,37 @@ const ProfileApprovals = () => {
                 </div>
               )}
 
+              {/* Office Skills */}
+              {profileData.officeSkills?.length > 0 && (() => {
+                const snapshotOffice = profileData.lastApprovedSnapshot?.officeSkills;
+                const sectionChanged = !!profileData.lastApprovedSnapshot && skillsChanged(profileData.officeSkills, snapshotOffice);
+                return (
+                  <div className={`mb-6 ${sectionChanged ? 'bg-yellow-50 p-3 rounded border border-yellow-200' : ''}`}>
+                    <h3 className="text-lg font-semibold text-gray-900 mb-3 border-b pb-2">
+                      Office Skills
+                      {sectionChanged && <span className="ml-2 text-xs text-yellow-700 font-normal">(Changed)</span>}
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {profileData.officeSkills.map((skill, index) => {
+                        const snapshotSkill = (snapshotOffice || []).find(s => s.skillName === skill.skillName || (s.skillId && s.skillId === skill.skillId));
+                        const isNew = !!profileData.lastApprovedSnapshot && !snapshotSkill;
+                        const isChanged = !!snapshotSkill && snapshotSkill.selfRating !== skill.selfRating;
+                        return (
+                          <span
+                            key={index}
+                            className={`px-3 py-1 rounded-full text-sm ${isNew || isChanged ? 'bg-yellow-200 text-yellow-900 ring-2 ring-yellow-400' : 'bg-indigo-100 text-indigo-800'}`}
+                          >
+                            {skill.skillName} {skill.selfRating ? `(${getRatingLabel(skill.selfRating)})` : ''}
+                            {isChanged && <span className="text-xs ml-1 opacity-75">prev: {getRatingLabel(snapshotSkill.selfRating)}</span>}
+                            {isNew && <span className="text-xs ml-1 text-green-700 font-bold">(New)</span>}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* English Proficiency */}
               {(profileData.englishProficiency.speaking || profileData.englishProficiency.writing) && (() => {
                 const changedSpeaking = hasChanged(profileData.englishProficiency.speaking, profileData.lastApprovedSnapshot?.englishProficiency?.speaking);
@@ -930,10 +1058,10 @@ const ProfileApprovals = () => {
 
               {/* Languages */}
               {profileData.languages?.length > 0 && (
-                <div className={`mb-6 ${JSON.stringify(profileData.languages) !== JSON.stringify(profileData.snapshotLanguages || []) ? 'bg-yellow-50 p-3 rounded border border-yellow-200' : ''}`}>
+                <div className={`mb-6 ${profileData.lastApprovedSnapshot && listChanged(profileData.languages, profileData.snapshotLanguages) ? 'bg-yellow-50 p-3 rounded border border-yellow-200' : ''}`}>
                   <h3 className="text-lg font-semibold text-gray-900 mb-3 border-b pb-2">
                     Languages
-                    {JSON.stringify(profileData.languages) !== JSON.stringify(profileData.snapshotLanguages || []) && (
+                    {profileData.lastApprovedSnapshot && listChanged(profileData.languages, profileData.snapshotLanguages) && (
                       <span className="ml-2 text-xs text-yellow-700 font-normal">(Changed)</span>
                     )}
                   </h3>

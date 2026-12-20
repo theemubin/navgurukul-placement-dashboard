@@ -211,6 +211,21 @@ function calculateSkillMatch(student, job) {
     }
   });
 
+  // Office skills (Excel, Tally, ...) are stored like technical skills
+  // ({ skillId, skillName, selfRating }) and match the same way, by id and name.
+  (Array.isArray(student.studentProfile?.officeSkills) ? student.studentProfile.officeSkills : []).forEach(s => {
+    if (!s) return;
+    const level = s.selfRating || 0;
+    const skillNameLower = (s.skillName || '').toLowerCase();
+    const skillId = s.skillId?.toString() || '';
+    if (skillNameLower && (!studentSkillByName.has(skillNameLower) || studentSkillByName.get(skillNameLower) < level)) {
+      studentSkillByName.set(skillNameLower, level);
+    }
+    if (skillId && (!studentSkillById.has(skillId) || studentSkillById.get(skillId) < level)) {
+      studentSkillById.set(skillId, level);
+    }
+  });
+
   // Soft skills saved with a skill id match the job's skill by id, like technical skills.
   softSkillsById.forEach(([id, level]) => {
     if (!studentSkillById.has(id) || studentSkillById.get(id) < level) studentSkillById.set(id, level);
