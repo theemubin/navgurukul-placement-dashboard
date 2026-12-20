@@ -193,7 +193,8 @@ router.get('/job-announcements/campus', auth, authorize('campus_poc'), async (re
     const studentsById = new Map(students.map((student) => [student._id.toString(), student]));
 
     const baseMatch = { type: 'job_announcement', recipient: { $in: students.map((student) => student._id) } };
-    if (req.query.activeJobsOnly !== 'false') {
+    // Closed/filled jobs stay in the feed (shown with their status) unless the caller opts out.
+    if (req.query.activeJobsOnly === 'true') {
       const jobIds = await Notification.distinct('relatedEntity.id', baseMatch);
       const finishedJobIds = await finishedJobIdsAmong(jobIds.filter(Boolean));
       if (finishedJobIds.length) baseMatch['relatedEntity.id'] = { $nin: finishedJobIds };

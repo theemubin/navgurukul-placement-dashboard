@@ -26,6 +26,7 @@ import {
 import toast from 'react-hot-toast';
 
 import { formatDisplayDate } from '../../utils/dateFormat';
+import { CANCELLED_STATUS, NO_APPLICATIONS_STATUS, canChooseJobStatus, promptCancelReason } from '../../utils/jobStatus';
 // Color configuration for stages
 const STAGE_COLORS = {
   gray: { bg: 'bg-gray-100 border-gray-300', header: 'bg-gray-500' },
@@ -712,6 +713,22 @@ const JobsKanban = ({ onExportJob, onSendMessage }) => {
       return;
     }
 
+    const draggedJob = jobs.find(j => j._id === jobId);
+    if (!canChooseJobStatus(draggedJob, newStatus)) {
+      setError(newStatus === NO_APPLICATIONS_STATUS
+        ? '"No Applications - Closed" is only for jobs whose deadline has passed without any applications.'
+        : '"No Selection - Closed" needs applications, all rejected with a rejection reason.');
+      return;
+    }
+    let notes;
+    if (newStatus === CANCELLED_STATUS) {
+      notes = promptCancelReason();
+      if (!notes) {
+        setError('A reason is required to cancel a job.');
+        return;
+      }
+    }
+
     // Optimistic update
     setJobs(prevJobs =>
       prevJobs.map(job =>
@@ -722,7 +739,7 @@ const JobsKanban = ({ onExportJob, onSendMessage }) => {
     // API call
     try {
       setUpdating(jobId);
-      await jobAPI.updateJobStatus(jobId, newStatus);
+      await jobAPI.updateJobStatus(jobId, newStatus, notes);
     } catch (err) {
       console.error('Error updating job status:', err);
       // Revert on error
@@ -731,7 +748,7 @@ const JobsKanban = ({ onExportJob, onSendMessage }) => {
           job._id === jobId ? { ...job, status: oldStatus } : job
         )
       );
-      setError('Failed to update job status. Please try again.');
+      setError(err?.response?.data?.message || 'Failed to update job status. Please try again.');
     } finally {
       setUpdating(null);
     }

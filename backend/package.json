@@ -16,6 +16,7 @@
     "test:interest": "node tests/interest_flow.test.js",
     "test:push": "node tests/push_notifications.test.js",
     "test:mobile-auth": "node tests/mobile_auth.test.js",
+    "repair:lost-status-updates": "node scripts/repair-lost-application-status-updates.js",
     "migrate:skill-ids": "node scripts/migrate_skill_ids.js",
     "migrate:skill-ids:dry": "node scripts/migrate_skill_ids.js --dry-run",
     "migrate:skills:normalized": "node scripts/backfill_normalized_skill_name.js"

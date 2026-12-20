@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import JobsKanban from './JobsKanban';
 import ApplicantTriageModal from './ApplicantTriageModal';
 import { formatDisplayDate, formatDisplayTime } from '../../utils/dateFormat';
+import { CANCELLED_STATUS, canChooseJobStatus, promptCancelReason } from '../../utils/jobStatus';
 
 const CoordinatorJobs = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -657,11 +658,9 @@ const CoordinatorJobs = () => {
     }
 
     try {
-      const notes = newStatus === 'closed'
-        ? window.prompt('Enter the reason that will be sent to all remaining applicants:')
-        : undefined;
-      if (newStatus === 'closed' && !notes?.trim()) {
-        toast.error('A rejection reason is required when closing a job.');
+      const notes = newStatus === CANCELLED_STATUS ? promptCancelReason() : undefined;
+      if (newStatus === CANCELLED_STATUS && !notes) {
+        toast.error('A reason is required to cancel a job.');
         return;
       }
       await jobAPI.updateJobStatus(jobId, newStatus, notes?.trim());
@@ -1247,7 +1246,7 @@ const CoordinatorJobs = () => {
                             onChange={(e) => handleStatusChange(job._id, e.target.value)}
                             className="col-span-3 sm:w-48 text-[11px] font-black border-2 border-gray-100 rounded-xl px-3 py-2 focus:border-primary-500 transition-colors uppercase bg-white cursor-pointer shadow-sm hover:border-gray-200"
                           >
-                            {pipelineStages.map(stage => (
+                            {pipelineStages.filter(stage => canChooseJobStatus(job, stage.id)).map(stage => (
                               <option key={stage.id} value={stage.id}>{stage.label}</option>
                             ))}
                           </select>

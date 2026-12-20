@@ -264,26 +264,7 @@ jobSchema.index({ status: 1, createdAt: -1 });
 jobSchema.index({ status: 1, applicationDeadline: 1 });
 jobSchema.index({ coordinator: 1, createdAt: -1 });
 
-// When a job closes or fills, its announcements stop being "new" for everyone who received them.
-const FINISHED_JOB_STATUSES = ['closed', 'filled'];
-jobSchema.pre('save', function rememberJobFinishing(next) {
-  this.$locals.justFinished = !this.isNew
-    && this.isModified('status')
-    && FINISHED_JOB_STATUSES.includes(this.status);
-  next();
-});
-jobSchema.post('save', async function markAnnouncementsReadOnFinish(doc) {
-  if (!doc.$locals?.justFinished) return;
-  try {
-    // Required lazily to avoid a circular require between the models.
-    const Notification = require('./Notification');
-    await Notification.updateMany(
-      { type: 'job_announcement', 'relatedEntity.id': doc._id, isRead: false },
-      { isRead: true, readAt: new Date() }
-    );
-  } catch (error) {
-    console.error('Failed to clear announcements for finished job:', error);
-  }
-});
+// Closing or filling a job leaves its announcements unread on purpose: students keep seeing them
+// on their dashboard, with the job's current status, so they know the job they waited on has closed.
 
 module.exports = mongoose.model('Job', jobSchema);
