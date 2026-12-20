@@ -6,13 +6,13 @@ It uses the same backend and database as the website.
 | Tab | What it does |
 |---|---|
 | **Home** | Application counts, latest updates, my applications with status history and interview rounds |
-| **Jobs** | Open jobs for the student (search, Jobs / Internships / Paid projects), job details |
+| **Jobs** | Open jobs for the student (search, Jobs / Internships / Paid projects), job details with status (cancelled, filled, on hold…), match score, **Apply** (job questions, resume, cover letter) and **Show interest** (reason, plan, resume; shows the PoC's decision) |
 | **Alerts** | Notifications list, mark as read, tap to open the related job or application |
-| **Profile** | Photo, phone, LinkedIn, GitHub, portfolio, about, submit for approval |
+| **Profile** | Photo, phone, LinkedIn, GitHub, portfolio, about, resumes (add, set main, delete), submit for approval |
 | **More** | Links that open the website: job readiness, self applications, ATS checker, scam check, post placement |
 
-Applying to a job, job questions, resumes and the full profile stay on the website
-(buttons in the app open the right page). **Push notifications** come from the backend:
+Skills, education and English level stay on the website (a button in the app opens it):
+those forms are large, and any profile change sends an approved profile back for approval. **Push notifications** come from the backend:
 every notification it creates for a student also goes to their phone
 (see `docs/PUSH_NOTIFICATIONS.md`).
 
