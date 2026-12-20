@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { applicationAPI, jobAPI, settingsAPI, statsAPI, resolveResumeUrl } from '../../services/api';
+import { applicationAPI, jobAPI, statsAPI, resolveResumeUrl } from '../../services/api';
 import { LoadingSpinner, StatusBadge, Pagination, EmptyState, Modal } from '../../components/common/UIComponents';
 import { Search, Filter, Eye, CheckCircle, XCircle, Clock, MessageSquare, Download, Users, ExternalLink, Mail, ShieldAlert, Layers } from 'lucide-react';
 import PipelineBottleneckAnalyzer from '../../components/common/PipelineBottleneckAnalyzer';
 import toast from 'react-hot-toast';
 
 import { formatDisplayDate } from '../../utils/dateFormat';
+import { COORDINATOR_APPLICATION_STATUS_OPTIONS } from '../../utils/applicationStatusOptions';
 const Applications = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -42,7 +43,8 @@ const Applications = () => {
   const [newStatus, setNewStatus] = useState('');
   const [selectedRoundIndex, setSelectedRoundIndex] = useState(0);
   const [discordThreadId, setDiscordThreadId] = useState('');
-  const [pipelineStages, setPipelineStages] = useState([]);
+  // Bulk modal choices: application statuses (not job pipeline stages like draft/closed/filled).
+  const pipelineStages = COORDINATOR_APPLICATION_STATUS_OPTIONS;
   const [statusCounts, setStatusCounts] = useState({});
   const [loadingStatusCounts, setLoadingStatusCounts] = useState(true);
 
@@ -58,7 +60,6 @@ const Applications = () => {
 
   useEffect(() => {
     fetchJobs();
-    fetchPipelineStages();
     fetchStatusCounts();
   }, []);
 
@@ -82,28 +83,6 @@ const Applications = () => {
       setStatusCounts({});
     } finally {
       setLoadingStatusCounts(false);
-    }
-  };
-
-  const fetchPipelineStages = async () => {
-    try {
-      const response = await settingsAPI.getPipelineStages();
-      const stages = response.data?.data || [];
-      if (stages.length > 0) {
-        setPipelineStages(stages);
-      } else {
-        // Fallback to defaults if no stages configured
-        setPipelineStages([
-          { id: 'applied', label: 'Applied' },
-          { id: 'under_review', label: 'Under Review' },
-          { id: 'shortlisted', label: 'Shortlisted' },
-          { id: 'interviewing', label: 'Interviewing' },
-          { id: 'hired', label: 'Hired' },
-          { id: 'rejected', label: 'Rejected' },
-        ]);
-      }
-    } catch (e) {
-      console.error('Error fetching pipeline stages:', e);
     }
   };
 
@@ -306,6 +285,7 @@ const Applications = () => {
       return;
     }
 
+    let bulkRes;
     try {
       // Logic mirrored from handleTriageConfirm in Jobs.jsx
       if (action === 'set_status') {
@@ -323,9 +303,9 @@ const Applications = () => {
           payload.roundName = jobObj.interviewRounds[selectedRoundIndex]?.name;
         }
 
-        await jobAPI.bulkUpdate(jobId, payload);
+        bulkRes = await jobAPI.bulkUpdate(jobId, payload);
       } else if (action === 'advance_round') {
-        await jobAPI.bulkUpdate(jobId, {
+        bulkRes = await jobAPI.bulkUpdate(jobId, {
           applicationIds: selectedIds,
           action: 'advance_round',
           advanceBy: 1,
@@ -334,6 +314,11 @@ const Applications = () => {
       }
 
       toast.success('Bulk update completed successfully');
+      // Selected / rejected / withdrawn applications are left as they are (no force flag sent).
+      const skipped = bulkRes?.data?.skipped || 0;
+      if (skipped > 0) {
+        toast(`${skipped} application${skipped !== 1 ? 's' : ''} already selected, rejected or withdrawn ${skipped !== 1 ? 'were' : 'was'} left unchanged.`);
+      }
       setSelectedIds([]);
       setShowBulkModal(false);
       setFeedback('');

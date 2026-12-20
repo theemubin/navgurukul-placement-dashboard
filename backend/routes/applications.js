@@ -20,6 +20,7 @@ const AIService = require('../services/aiService');
 const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
 const { formatDisplayDate } = require('../utils/dateFormat');
 const InterestRequest = require('../models/InterestRequest');
+const { normalizeApplicationStatus, invalidStatusMessage, STATUSES_REQUIRING_NOTE } = require('../constants/applicationStatuses');
 const { resolveStudentResume, isReusableApplication, notifyPocsOfWithdrawal, describeApplicationStatus } = require('../services/interestRequestService');
 
 const TERMINAL_APPLICATION_STATUSES = ['selected', 'rejected', 'withdrawn', 'offered', 'filled'];
@@ -781,9 +782,17 @@ router.post('/', auth, authorize('student'), [
 // Update application status (Coordinators only)
 router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req, res) => {
   try {
-    const { status, feedback, comment } = req.body;
+    const { status: requestedStatus, feedback, comment } = req.body;
+    if (requestedStatus === undefined || requestedStatus === null || String(requestedStatus).trim() === '') {
+      return res.status(400).json({ message: 'status is required.' });
+    }
+    // 'filled' (a job stage) is stored as 'selected'; job-only stages are refused.
+    const status = normalizeApplicationStatus(requestedStatus);
+    if (!status) {
+      return res.status(400).json({ message: invalidStatusMessage(requestedStatus) });
+    }
     const note = (comment ?? feedback ?? '').toString().trim();
-    const requiresNote = ['selected', 'rejected'].includes(status);
+    const requiresNote = STATUSES_REQUIRING_NOTE.includes(status);
 
     if (requiresNote && !note) {
       return res.status(400).json({ message: 'Coordinator note is required for selected and rejected status changes.' });
@@ -801,6 +810,7 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
 
     // Record previous status and push to history
     const prevStatus = application.status;
+    const statusChanged = prevStatus !== status;
     application.status = status;
     if (note) {
       application.statusComment = note;
@@ -809,9 +819,15 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
       application.feedback = feedback;
       application.feedbackBy = req.userId;
     }
+    // A rejection with a reason no longer needs one (see GET /applications/missing-reasons).
+    if (status === 'rejected' && note && application.needsRejectionReason) {
+      application.needsRejectionReason = undefined;
+    }
 
-    application.statusHistory = application.statusHistory || [];
-    application.statusHistory.push({ status, changedAt: new Date(), changedBy: req.userId, comment: note });
+    if (statusChanged || note) {
+      application.statusHistory = application.statusHistory || [];
+      application.statusHistory.push({ status, changedAt: new Date(), changedBy: req.userId, comment: note });
+    }
 
     // Persist the change before any side effects (placement count, notifications, Discord).
     // This save was dropped in an earlier refactor, so status changes from the coordinator's
@@ -892,15 +908,27 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
         const jobTitle = application.job?.title || 'Job';
         const companyName = application.job?.company?.name || 'Company';
 
-        // Notify student
-        await Notification.create({
-          recipient: studentId,
-          type: status === 'selected' ? 'placement_confirmed' : 'application_update',
-          title: 'Application Status Update',
-          message: `Your application for ${jobTitle} at ${companyName} has been ${status}`,
-          link: `/applications/${application._id}`,
-          relatedEntity: { type: 'application', id: application._id }
-        });
+        // Notify student: the status message only for a real change (a repeat of the same
+        // status, e.g. a retry or a note added later, must not say "has been X" again).
+        if (statusChanged) {
+          await Notification.create({
+            recipient: studentId,
+            type: status === 'selected' ? 'placement_confirmed' : 'application_update',
+            title: 'Application Status Update',
+            message: `Your application for ${jobTitle} at ${companyName} has been ${status}`,
+            link: `/applications/${application._id}`,
+            relatedEntity: { type: 'application', id: application._id }
+          });
+        } else if (feedback) {
+          await Notification.create({
+            recipient: studentId,
+            type: 'application_update',
+            title: 'New Feedback on Your Application',
+            message: `New feedback has been added to your application for ${jobTitle} at ${companyName}`,
+            link: `/applications/${application._id}`,
+            relatedEntity: { type: 'application', id: application._id }
+          });
+        }
       } catch (notifErr) {
         console.error('Failed to send in-app notification for status update:', notifErr.message || notifErr);
       }
@@ -908,7 +936,7 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
 
     // Send only for an actual transition; retries of the same API call must not
     // create duplicate Discord notifications.
-    if (prevStatus !== status) {
+    if (statusChanged) {
       try {
         await discordService.sendApplicationUpdate(application, application.job, application.student, req.user);
       } catch (discordErr) {
