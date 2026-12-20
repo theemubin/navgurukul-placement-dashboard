@@ -19,6 +19,10 @@ services:
         sync: false  # You'll set this manually from MongoDB Atlas
       - key: FIREBASE_SERVICE_ACCOUNT
         sync: false  # Firebase service-account JSON for phone push (optional; push is off without it)
+      - key: ATTENDANCE_FIREBASE_SERVICE_ACCOUNT
+        sync: false  # Attendance app's Firebase service-account JSON: saves school and campus when someone signs in there (optional)
+      - key: ATTENDANCE_CENTRE_MAP
+        sync: false  # Optional: campus code=attendance centre id pairs, e.g. DHARAMSHALA=dharamashala
       - key: MOBILE_APP_LATEST_VERSION
         sync: false  # Newest student app version, e.g. 1.0.0 (app shows "Update available")
       - key: MOBILE_APP_DOWNLOAD_URL
