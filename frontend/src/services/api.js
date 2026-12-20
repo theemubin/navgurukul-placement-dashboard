@@ -135,6 +135,8 @@ export const authAPI = {
   register: (data) => api.post('/auth/register', data),
   // getMe supports cookie-based auth: include credentials when requesting
   getMe: (options = {}) => cachedMeGetter(options),
+  // Android app settings, including the APK download link (null until a release is published)
+  getMobileConfig: () => api.get('/auth/mobile/config'),
   changePassword: (data) => api.put('/auth/change-password', data),
   // Exchange short-lived code (cookie will be set by server)
   exchange: (code) => api.post('/auth/google/exchange', { code }, { withCredentials: true }),
@@ -468,6 +470,12 @@ export const notificationAPI = {
   markAllAsRead: () => api.put('/notifications/read-all'),
   deleteNotification: (id) => api.delete(`/notifications/${id}`),
   clearRead: () => api.delete('/notifications/clear/read')
+};
+
+// "What's new" updates (backend/announcements), one card per role
+export const whatsNewAPI = {
+  list: () => api.get('/whats-new'),
+  markSeen: (id) => api.post(`/whats-new/${encodeURIComponent(id)}/seen`)
 };
 
 // Stats APIs

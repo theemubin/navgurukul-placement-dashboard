@@ -33,12 +33,14 @@ export const timeAgo = (value) => {
   return formatDate(d);
 };
 
+// Whole days left until the deadline: -1 once it has passed, 0 in the last 24 hours.
+// Uses the exact deadline the server checks (it is not stretched to the end of the day).
 export const daysLeft = (value) => {
   const d = toDate(value);
   if (!d) return null;
-  const end = new Date(d);
-  end.setHours(23, 59, 59, 999);
-  return Math.ceil((end.getTime() - Date.now()) / 86400000);
+  const ms = d.getTime() - Date.now();
+  if (ms <= 0) return -1;
+  return Math.floor(ms / 86400000);
 };
 
 export const humanize = (id = '') => String(id)

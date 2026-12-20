@@ -2,14 +2,18 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { notificationAPI } from '../../services/api';
-import { Menu, Bell, LogOut, ChevronDown, User, MessageCircle, Heart, ShieldCheck } from 'lucide-react';
+import { Menu, Bell, LogOut, ChevronDown, User, MessageCircle, Heart, ShieldCheck, Sparkles, Smartphone } from 'lucide-react';
+import { useWhatsNew } from '../../context/WhatsNewContext';
 import { getNotificationUrl } from '../../utils/notificationUtils';
 import RoleRequestModal from './RoleRequestModal';
 import SystemStatusDot from './SystemStatusDot';
 
+import useAppDownload from '../../hooks/useAppDownload';
 import { formatDisplayDate } from '../../utils/dateFormat';
 const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
+  const appDownloadUrl = useAppDownload();
   const { user, logout } = useAuth();
+  const { unseenCount: whatsNewCount } = useWhatsNew();
   const navigate = useNavigate();
   const [showDropdown, setShowDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -140,6 +144,19 @@ const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
             </Link>
           )}
 
+          {/* What's new */}
+          <Link
+            to={`${getBasePath()}/whats-new`}
+            className="relative p-2 rounded-xl hover:bg-gray-100 transition-colors"
+            title="What's new"
+            aria-label={whatsNewCount > 0 ? `What's new (${whatsNewCount} new)` : "What's new"}
+          >
+            <Sparkles className="w-6 h-6 text-gray-700" />
+            {whatsNewCount > 0 && (
+              <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-primary-600 rounded-full border-2 border-white"></span>
+            )}
+          </Link>
+
           {/* Notifications */}
           <div className="relative" ref={notifRef}>
             <button
@@ -234,6 +251,17 @@ const Navbar = ({ onMenuClick, forumUnreadCount = 0 }) => {
                       <User className="w-4 h-4" />
                       <span>My Profile</span>
                     </Link>
+                  )}
+                  {user?.role === 'student' && appDownloadUrl && (
+                    <a
+                      href={appDownloadUrl}
+                      rel="noopener noreferrer"
+                      onClick={() => setShowDropdown(false)}
+                      className="flex items-center gap-3 px-4 py-2.5 text-sm font-bold text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 rounded-xl transition-colors"
+                    >
+                      <Smartphone className="w-4 h-4" />
+                      <span>Get the Android app</span>
+                    </a>
                   )}
                   <button
                     onClick={() => {

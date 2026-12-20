@@ -17,6 +17,7 @@ const SlashRedirect = () => {
 };
 
 // Layouts
+import WhatsNew from './pages/common/WhatsNew';
 import DashboardLayout from './layouts/DashboardLayout';
 
 // Auth Pages
@@ -226,6 +227,7 @@ function App() {
         <Route path="post-placement" element={<PostPlacement />} />
         <Route path="ats-checker" element={<AtsResumeChecker />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="whats-new" element={<WhatsNew />} />
 
       </Route>
 
@@ -247,6 +249,7 @@ function App() {
         <Route path="profile-options" element={<POCCouncilPosts />} />
         <Route path="council-posts" element={<POCCouncilPosts />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="whats-new" element={<WhatsNew />} />
         <Route path="jobs/:id" element={<JobDetails />} />
         <Route path="pipeline" element={<PipelineAnalytics />} />
         <Route path="stagnation" element={<BottlenecksPage />} />
@@ -284,6 +287,7 @@ function App() {
         <Route path="stagnation" element={<BottlenecksPage />} />
         <Route path="students/:id" element={<POCStudentDetails />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="whats-new" element={<WhatsNew />} />
         <Route path="post-placement-monitoring" element={<PostPlacementMonitoring />} />
       </Route>
 
@@ -309,6 +313,7 @@ function App() {
         <Route path="post-placement" element={<ManagerPostPlacementTracking />} />
         <Route path="post-placement-monitoring" element={<PostPlacementMonitoring />} />
         <Route path="notifications" element={<Notifications />} />
+        <Route path="whats-new" element={<WhatsNew />} />
         <Route path="interest-requests" element={<CoordinatorInterestRequestsForManager />} />
         <Route path="users" element={<UsersManager />} />
         <Route path="ghar" element={<GharManagement />} />

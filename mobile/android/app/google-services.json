@@ -1,0 +1,48 @@
+{
+    "project_info": {
+        "project_number": "541499212681",
+        "project_id": "placements-592dd",
+        "storage_bucket": "placements-592dd.firebasestorage.app"
+    },
+    "client": [
+        {
+            "client_info": {
+                "mobilesdk_app_id": "1:541499212681:android:aec3363707a491dcded758",
+                "android_client_info": {
+                    "package_name": "com.navgurukul.placements"
+                }
+            },
+            "oauth_client": [],
+            "api_key": [
+                {
+                    "current_key": "AIzaSyDW1jEvg6_fpISpnBUucmXn1Znfx_YZA6c"
+                }
+            ],
+            "services": {
+                "appinvite_service": {
+                    "other_platform_oauth_client": []
+                }
+            }
+        },
+        {
+            "client_info": {
+                "mobilesdk_app_id": "1:541499212681:android:95afe3f62158bef1ded758",
+                "android_client_info": {
+                    "package_name": "org.navgurukul.placements"
+                }
+            },
+            "oauth_client": [],
+            "api_key": [
+                {
+                    "current_key": "AIzaSyDW1jEvg6_fpISpnBUucmXn1Znfx_YZA6c"
+                }
+            ],
+            "services": {
+                "appinvite_service": {
+                    "other_platform_oauth_client": []
+                }
+            }
+        }
+    ],
+    "configuration_version": "1"
+}

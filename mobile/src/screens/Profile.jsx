@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CheckCircle2, ExternalLink, FileText, Info, Send } from 'lucide-react';
+import { Camera, CheckCircle2, ExternalLink, FileText, Info, Plus, Send, Star, Trash2 } from 'lucide-react';
 import { API_BASE, api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useAppState } from '../lib/appState';
 import { dashboardUrl } from '../lib/config';
 import { openExternal } from '../lib/native';
-import { Avatar, PageHeader, RefreshButton, Spinner } from '../components/ui';
+import { studentResumes } from '../lib/jobStatus';
+import { Avatar, PageHeader, RefreshButton, Sheet, Spinner } from '../components/ui';
 
 const STATUS = {
   approved: { label: 'Approved', tone: 'bg-green-50 text-green-700 ring-green-200' },
@@ -31,6 +32,8 @@ const fromUser = (u) => ({
 
 const absoluteUrl = (url) => (!url ? '' : /^https?:/i.test(url) ? url : `${API_BASE}${url.startsWith('/') ? '' : '/'}${url}`);
 
+const RESUME_TYPES = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
+
 export default function Profile() {
   const { user, refreshUser } = useAuth();
   const { showToast } = useAppState();
@@ -40,6 +43,9 @@ export default function Profile() {
   const [uploading, setUploading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const fileInput = useRef(null);
+  const resumeInput = useRef(null);
+  const [resumeBusy, setResumeBusy] = useState(null); // 'upload' or a resume id
+  const [confirm, setConfirm] = useState(null); // { kind: 'upload' } | { kind: 'delete', resume }
 
   useEffect(() => { refreshUser().catch(() => {}); }, [refreshUser]);
   useEffect(() => { setForm(fromUser(user)); }, [user]);
@@ -49,9 +55,8 @@ export default function Profile() {
   const profile = user?.studentProfile || {};
   const status = STATUS[profile.profileStatus] || STATUS.draft;
   const canSubmit = ['draft', 'needs_revision'].includes(profile.profileStatus || 'draft');
-  const resumes = profile.resumes || [];
-  const primaryResume = resumes.find((r) => r.isPrimary) || resumes[0];
-  const resumeUrl = absoluteUrl(primaryResume?.url || profile.resume || profile.resumeLink);
+  const resumes = studentResumes(user);
+  const approved = profile.profileStatus === 'approved';
   const school = user?.resolvedProfile?.currentSchool || profile.currentSchool;
 
   const refresh = async () => {
@@ -116,6 +121,70 @@ export default function Profile() {
     } finally {
       setUploading(false);
     }
+  };
+
+  const pickResume = () => {
+    if (approved) setConfirm({ kind: 'upload' });
+    else resumeInput.current?.click();
+  };
+
+  const onResume = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.type && !RESUME_TYPES.includes(file.type)) {
+      showToast({ tone: 'error', title: 'Use a PDF or Word file', message: 'Resumes must be PDF, DOC or DOCX.' });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast({ tone: 'error', title: 'File is too large', message: 'Please pick a resume under 5 MB.' });
+      return;
+    }
+    setResumeBusy('upload');
+    try {
+      const data = new FormData();
+      data.append('resume', file);
+      await api.upload('/users/profile', data);
+      await refreshUser();
+      showToast({ title: 'Resume added' });
+    } catch (e) {
+      showToast({ tone: 'error', title: 'Upload failed', message: e.message });
+    } finally {
+      setResumeBusy(null);
+    }
+  };
+
+  const makeMain = async (r) => {
+    setResumeBusy(r.id);
+    try {
+      await api.put(`/users/profile/resumes/${r.id}/primary`);
+      await refreshUser();
+      showToast({ title: 'Main resume changed' });
+    } catch (e) {
+      showToast({ tone: 'error', title: 'Could not change', message: e.message });
+    } finally {
+      setResumeBusy(null);
+    }
+  };
+
+  const removeResume = async (r) => {
+    setResumeBusy(r.id);
+    try {
+      await api.del(`/users/profile/resumes/${r.id}`);
+      await refreshUser();
+      showToast({ title: 'Resume deleted' });
+    } catch (e) {
+      showToast({ tone: 'error', title: 'Could not delete', message: e.message });
+    } finally {
+      setResumeBusy(null);
+    }
+  };
+
+  const confirmAction = () => {
+    const c = confirm;
+    setConfirm(null);
+    if (c?.kind === 'upload') resumeInput.current?.click();
+    if (c?.kind === 'delete') removeResume(c.resume);
   };
 
   return (
@@ -193,22 +262,68 @@ export default function Profile() {
           </section>
         )}
 
-        <section className="card divide-y divide-gray-50">
-          {resumeUrl && (
-            <button type="button" onClick={() => openExternal(resumeUrl)} className="flex w-full items-center gap-3 p-4 text-left text-sm font-semibold">
-              <FileText className="h-5 w-5 text-gray-400" />
-              <span className="flex-1">My resume{primaryResume?.role ? ` (${primaryResume.role})` : ''}</span>
-              <ExternalLink className="h-4 w-4 text-gray-400" />
+        <section className="card p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-bold">My resumes</h3>
+            <button type="button" className="flex items-center gap-1 text-sm font-semibold text-primary-700" onClick={pickResume} disabled={!!resumeBusy}>
+              {resumeBusy === 'upload' ? <Spinner className="h-4 w-4" /> : <Plus className="h-4 w-4" />} Add resume
             </button>
+          </div>
+          <input ref={resumeInput} type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={onResume} />
+          {resumes.length === 0 ? (
+            <p className="rounded-2xl bg-gray-50 p-3 text-sm text-gray-600">No resume yet. You need one to apply for jobs. Add a PDF or Word file under 5 MB.</p>
+          ) : (
+            <ul className="space-y-2">
+              {resumes.map((r) => (
+                <li key={r.url} className="flex items-center gap-2 rounded-2xl border border-gray-100 p-3">
+                  <FileText className="h-5 w-5 shrink-0 text-gray-400" />
+                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openExternal(absoluteUrl(r.url))}>
+                    <span className="block truncate text-sm font-semibold">{r.name}</span>
+                    {r.isPrimary && <span className="text-[11px] font-bold uppercase text-primary-700">Main resume</span>}
+                  </button>
+                  {resumeBusy === r.id ? <Spinner className="h-4 w-4" /> : r.id && (
+                    <>
+                      {!r.isPrimary && (
+                        <button type="button" className="p-2 text-gray-400" aria-label={`Make ${r.name} the main resume`} onClick={() => makeMain(r)}>
+                          <Star className="h-4 w-4" />
+                        </button>
+                      )}
+                      <button type="button" className="p-2 text-gray-400" aria-label={`Delete ${r.name}`} onClick={() => setConfirm({ kind: 'delete', resume: r })}>
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
+          <p className="mt-2 text-xs text-gray-500">The main resume is chosen first when you apply. Tap a resume to open it.</p>
+        </section>
+
+        <section className="card divide-y divide-gray-50">
           <button type="button" onClick={() => openExternal(dashboardUrl('/student/profile'))} className="flex w-full items-center gap-3 p-4 text-left text-sm font-semibold text-primary-700">
             <ExternalLink className="h-5 w-5" />
             <span className="flex-1">Edit full profile on dashboard</span>
           </button>
           <p className="px-4 pb-4 pt-0 text-xs text-gray-500">
-            Skills, education, English level, resumes and other details are edited on the website.
+            Skills, education and English level are edited on the website.
           </p>
         </section>
+
+        <Sheet open={!!confirm} onClose={() => setConfirm(null)} title={confirm?.kind === 'delete' ? 'Delete this resume?' : 'Add a resume?'}>
+          <p className="text-sm text-gray-600">
+            {confirm?.kind === 'delete' && <>"{confirm.resume.name}" will be removed from your profile. </>}
+            {approved
+              ? 'Your profile is approved. Changing resumes moves it back to draft. You will need to submit it again, and you cannot apply for jobs until your Campus PoC approves it again.'
+              : 'You can add it back later.'}
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <button type="button" className="btn-secondary" onClick={() => setConfirm(null)}>Cancel</button>
+            <button type="button" className={confirm?.kind === 'delete' ? 'btn-primary bg-red-600 active:bg-red-700' : 'btn-primary'} onClick={confirmAction}>
+              {confirm?.kind === 'delete' ? 'Delete' : 'Choose file'}
+            </button>
+          </div>
+        </Sheet>
       </div>
     </div>
   );
