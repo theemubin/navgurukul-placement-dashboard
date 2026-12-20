@@ -40,6 +40,15 @@ const notificationSchema = new mongoose.Schema({
       'interest_rejected',
       'criterion_verified',
       'criterion_rejected',
+      // These were sent by the code but missing here, so saving them failed and
+      // students never received them.
+      'application_closed',
+      'job_assigned',
+      'job_readiness_comment',
+      'job_readiness_rating',
+      'job_ready_approved',
+      'job_ready_pending',
+      'job_status_update',
       'general'
     ],
     required: true

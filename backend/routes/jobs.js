@@ -18,6 +18,7 @@ const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
 const { calculateMatch, getJobsWithMatch } = require('../services/matchService');
 const discordService = require('../services/discordService');
 const interestService = require('../services/interestRequestService');
+const { notifyStudentsOfNewJob, notifyApplicantsOfJobStatus } = require('../services/jobNotificationService');
 const cacheService = require('../services/redisCacheService');
 const multer = require('multer');
 const { formatDisplayDate } = require('../utils/dateFormat');
@@ -944,26 +945,8 @@ router.post('/', auth, authorize('coordinator', 'manager'), [
       const userForBroadcast = req.user;
       setImmediate(async () => {
         try {
-          const eligibleStudents = await User.find({
-            role: 'student',
-            isActive: true,
-            campus: jobForBroadcast.eligibility.campuses?.length > 0
-              ? { $in: jobForBroadcast.eligibility.campuses }
-              : { $exists: true }
-          });
-
-          const notifications = eligibleStudents.map(student => ({
-            recipient: student._id,
-            type: 'new_job_posting',
-            title: 'New Job Opportunity',
-            message: `${jobForBroadcast.company.name} is hiring for ${jobForBroadcast.title}. Apply now!`,
-            link: `/student/jobs/${jobForBroadcast._id}`,
-            relatedEntity: { type: 'job', id: jobForBroadcast._id }
-          }));
-
-          if (notifications.length > 0) {
-            await Notification.insertMany(notifications);
-          }
+          // Only students whose role interests fit the job are told.
+          const eligibleStudents = await notifyStudentsOfNewJob(jobForBroadcast);
 
           const discordResult = await discordService.sendJobPosting(
             jobForBroadcast,
@@ -1123,6 +1106,12 @@ router.put('/:id', auth, authorize('coordinator', 'manager'), async (req, res) =
       }
     }
 
+    // Tell applicants the job moved (Interviews Ongoing, On Hold, Position Filled, ...).
+    if (req.body.status && req.body.status !== previousStatus) {
+      notifyApplicantsOfJobStatus(job, previousStatus, job.status, req.body.notes)
+        .catch((e) => console.error('Error notifying applicants of job status:', job._id, e.message || e));
+    }
+
     await invalidateCache(['cache:jobs:*', 'cache:stats:*', 'cache:analytics:*']);
 
     const isNowVisible = job.status === 'active' ||
@@ -1136,23 +1125,8 @@ router.put('/:id', auth, authorize('coordinator', 'manager'), async (req, res) =
       const userForBroadcast = req.user;
       setImmediate(async () => {
         try {
-          const eligibleStudents = await User.find({
-            role: 'student',
-            isActive: true
-          });
-
-          const notifications = eligibleStudents.map(student => ({
-            recipient: student._id,
-            type: 'new_job_posting',
-            title: 'New Job Opportunity',
-            message: `${jobForBroadcast.company.name} is hiring for ${jobForBroadcast.title}. Apply now!`,
-            link: `/student/jobs/${jobForBroadcast._id}`,
-            relatedEntity: { type: 'job', id: jobForBroadcast._id }
-          }));
-
-          if (notifications.length > 0) {
-            await Notification.insertMany(notifications);
-          }
+          // Only students whose role interests fit the job are told.
+          const eligibleStudents = await notifyStudentsOfNewJob(jobForBroadcast);
 
           const discordResult = await discordService.sendJobPosting(
             jobForBroadcast,
@@ -1372,6 +1346,7 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
     job.placementsCount = placementsCount;
 
     // If job is fully placed, set status to 'filled'
+    const statusBeforeBulk = job.status;
     if (job.placementsCount >= (job.maxPositions || 1)) {
       job.status = 'filled';
       job.statusHistory = job.statusHistory || [];
@@ -1403,6 +1378,11 @@ router.post('/:id/bulk-update', auth, authorize('coordinator', 'manager'), async
     });
 
     await job.save();
+
+    if (job.status !== statusBeforeBulk) {
+      notifyApplicantsOfJobStatus(job, statusBeforeBulk, job.status, 'All positions have been filled.')
+        .catch((e) => console.error('Error notifying applicants of job status:', job._id, e.message || e));
+    }
 
     // Notify Discord (Summary) - wrapped in try-catch to avoid failing request on Discord errors
     if (updated > 0) {
@@ -1556,27 +1536,8 @@ router.patch('/:id/status', auth, authorize('coordinator', 'manager'), async (re
 
     if (!wasVisible && isNowVisible && !isFinishedJobStatus(newStatus)) {
       try {
-        const eligibleStudents = await User.find({
-          role: 'student',
-          isActive: true,
-          campus: job.eligibility?.campuses?.length > 0
-            ? { $in: job.eligibility.campuses }
-            : { $exists: true }
-        });
-
-        const companyName = job.company?.name || 'Company';
-        const notifications = eligibleStudents.map(student => ({
-          recipient: student._id,
-          type: 'new_job_posting',
-          title: 'New Job Opportunity',
-          message: `${companyName} is hiring for ${job.title}. Apply now!`,
-          link: `/student/jobs/${job._id}`,
-          relatedEntity: { type: 'job', id: job._id }
-        }));
-
-        if (notifications.length > 0) {
-          await Notification.insertMany(notifications);
-        }
+        // Only students whose role interests fit the job are told.
+        await notifyStudentsOfNewJob(job);
       } catch (notifErr) {
         console.error('Error broadcasting job visibility notification:', notifErr.message || notifErr);
       }
@@ -1623,6 +1584,12 @@ router.patch('/:id/status', auth, authorize('coordinator', 'manager'), async (re
       } catch (e) {
         console.error('Error closing applications for job:', job._id, e);
       }
+    }
+
+    // Tell applicants the job moved (Interviews Ongoing, On Hold, Position Filled, ...).
+    if (previousStatus !== newStatus) {
+      notifyApplicantsOfJobStatus(job, previousStatus, newStatus, notes)
+        .catch((e) => console.error('Error notifying applicants of job status:', job._id, e.message || e));
     }
 
     // Populate job for response
