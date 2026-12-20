@@ -19,6 +19,85 @@ const MODULE_HIERARCHY = [
 const PROFICIENCY_LABELS = ['None', 'Beginner', 'Intermediate', 'Advanced', 'Expert'];
 
 /**
+ * The student's verified values: Ghar data first, then what the student entered.
+ * Uses the User model's resolvedProfile virtual when it is there (mongoose documents);
+ * lean objects fall back to the same rules here.
+ */
+function resolvedValues(student) {
+  const profile = student.studentProfile || {};
+  const ghar = profile.externalData?.ghar || {};
+  const rp = student.resolvedProfile || {};
+  const num = (v) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const cefr = (v) => {
+    const m = String(v || '').toUpperCase().replace(/[\s()-]/g, '').match(/(A1|A2|B1|B2|C1|C2)$/);
+    return m ? m[1] : '';
+  };
+  return {
+    currentSchool: rp.currentSchool || ghar.currentSchool?.value || profile.currentSchool || '',
+    currentModule: rp.currentModule || ghar.currentModule?.value || profile.currentModule || '',
+    attendance: num(rp.attendancePercentage || ghar.attendancePercentage?.value || profile.attendancePercentage),
+    joiningDate: rp.joiningDate || ghar.admissionDate?.value || profile.dateOfJoining || profile.joiningDate || null,
+    gender: String(rp.gender || ghar.gender?.value || student.gender || '').trim().toLowerCase(),
+    englishSpeaking: cefr(rp.englishSpeaking || ghar.englishSpeaking?.value || profile.englishProficiency?.speaking),
+    englishWriting: cefr(rp.englishWriting || ghar.englishWriting?.value || profile.englishProficiency?.writing),
+    currentStatus: rp.currentStatus || ghar.currentStatus?.value || profile.currentStatus || 'Active',
+    hometown: rp.hometown || ghar.hometown?.value || profile.hometown || {},
+    readTheoryLevel: num(rp.readTheoryLevel || ghar.readTheoryLevel?.value || profile.readTheoryLevel),
+    atCoderRating: num(rp.atCoderRating || ghar.atCoderRating?.value || profile.atCoderRating)
+  };
+}
+
+const idOf = (value) => (value && value._id ? value._id : value)?.toString() || '';
+
+// Degree names → short form, so "Bachelor of Computer Applications" and "B.C.A." both read "bca".
+const DEGREE_ABBREVIATIONS = {
+  'bachelor of computer application': 'bca',
+  'bachelor of computer applications': 'bca',
+  'bachelor of commerce': 'bcom',
+  'bachelor of commerce honours': 'bcomhons',
+  'bachelor of science': 'bsc',
+  'bachelor of arts': 'ba',
+  'bachelor of technology': 'btech',
+  'bachelor of engineering': 'be',
+  'bachelor of business administration': 'bba',
+  'master of computer application': 'mca',
+  'master of computer applications': 'mca',
+  'master of business administration': 'mba',
+  'master of technology': 'mtech',
+  'master of engineering': 'me',
+  'master of science': 'msc',
+  'master of arts': 'ma',
+  'master of commerce': 'mcom'
+};
+
+const degreeForms = (name) => {
+  const words = String(name || '').toLowerCase().replace(/\./g, '').replace(/[^a-z0-9()\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const withoutBrackets = words.replace(/\(.*?\)/g, '').trim();
+  const full = DEGREE_ABBREVIATIONS[withoutBrackets] || DEGREE_ABBREVIATIONS[words];
+  const compact = (full || withoutBrackets).replace(/[^a-z0-9]/g, '');
+  const firstWord = full || withoutBrackets.split(' ')[0] || '';
+  return { compact, firstWord };
+};
+
+/**
+ * Does a student's degree satisfy an accepted degree?
+ * Exact short forms match ("B.Tech" = "Bachelor of Technology"); a longer student degree
+ * matches when it starts with the accepted one ("B.Com Honours" for "B.Com", "BSc Nursing"
+ * for "BSc"). A shorter name inside a longer one does not ("BA" is not "MBA").
+ */
+const degreeMatches = (studentDegree, acceptedDegree) => {
+  const s = degreeForms(studentDegree);
+  const a = degreeForms(acceptedDegree);
+  if (!s.compact || !a.compact) return false;
+  if (s.compact === a.compact) return true;
+  if (s.firstWord && s.firstWord === a.compact) return true;
+  return a.compact.length >= 4 && s.compact.startsWith(a.compact);
+};
+
+/**
  * Calculate overall match percentage between student and job
  * @param {Object} student - Student user object with studentProfile
  * @param {Object} job - Job object with eligibility and requirements
@@ -71,6 +150,9 @@ function calculateSkillMatch(student, job) {
 
   const studentSkills = student.studentProfile?.technicalSkills || [];
   let studentSoftSkills = student.studentProfile?.softSkills || {};
+  const softSkillsById = Array.isArray(studentSoftSkills)
+    ? studentSoftSkills.filter(s => s && s.skillId).map(s => [s.skillId.toString(), s.selfRating || 0])
+    : [];
 
   // If softSkills is stored as array of objects, convert to mapping { key: rating }
   if (Array.isArray(studentSoftSkills)) {
@@ -102,6 +184,11 @@ function calculateSkillMatch(student, job) {
     if (skillId) {
       studentSkillById.set(skillId, s.selfRating || 0);
     }
+  });
+
+  // Soft skills saved with a skill id match the job's skill by id, like technical skills.
+  softSkillsById.forEach(([id, level]) => {
+    if (!studentSkillById.has(id) || studentSkillById.get(id) < level) studentSkillById.set(id, level);
   });
 
   // Add soft skills (from softSkills object)
@@ -171,9 +258,9 @@ function calculateSkillMatch(student, job) {
     // Special handling for English / language skills: use student's CEFR levels
     const skillNameLower = (skillName || '').toLowerCase();
     if ((skillNameLower && skillNameLower.includes('english')) || (reqSkill.skill && reqSkill.skill.category === 'language')) {
-      const cefr = student.studentProfile?.englishProficiency?.speaking || student.studentProfile?.englishProficiency?.writing || '';
       const cefrMap = { 'A1': 1, 'A2': 1, 'B1': 2, 'B2': 3, 'C1': 4, 'C2': 4 };
-      const cefrLevel = cefrMap[cefr] || 0;
+      const resolved = resolvedValues(student);
+      const cefrLevel = Math.max(cefrMap[resolved.englishSpeaking] || 0, cefrMap[resolved.englishWriting] || 0);
       // Map CEFR to numeric 0-4
       studentLevel = Math.max(studentLevel, cefrLevel);
     }
@@ -210,6 +297,7 @@ function calculateSkillMatch(student, job) {
  */
 function calculateEligibilityMatch(student, job, options = {}) {
   const profile = student.studentProfile || {};
+  const resolved = resolvedValues(student);
   const eligibility = job.eligibility || {};
   const details = {};
   let passedCount = 0;
@@ -259,47 +347,12 @@ function calculateEligibilityMatch(student, job, options = {}) {
   if (eligibility.higherEducation?.required) {
     totalRequired++;
     const acceptedDegrees = eligibility.higherEducation.acceptedDegrees || [];
-    const studentDegrees = (profile.higherEducation || []).map(h => h.degree?.toLowerCase());
+    const studentDegrees = (profile.higherEducation || []).map(h => h.degree).filter(Boolean);
 
-    let meets = false;
-    if (acceptedDegrees.includes('Any Graduate') && studentDegrees.length > 0) {
-      meets = true;
-    } else {
-      // Common degree abbreviations mapping for flexible matching
-      const degreeAbbreviations = {
-        'bachelor of computer application': 'bca',
-        'bachelor of computer applications': 'bca',
-        'bachelor of commerce': 'bcom',
-        'bachelor of commerce honours': 'bcom hons',
-        'bachelor of science': 'bsc',
-        'bachelor of arts': 'ba',
-        'bachelor of technology': 'btech',
-        'bachelor of engineering': 'be',
-        'master of computer application': 'mca',
-        'master of business administration': 'mba',
-        'master of technology': 'mtech',
-        'master of engineering': 'me'
-      };
-
-      meets = acceptedDegrees.some(deg => {
-        const degLower = deg.toLowerCase();
-        return studentDegrees.some(sd => {
-          if (!sd) return false;
-          // Direct match
-          if (sd === degLower) return true;
-          // Student degree includes job degree (e.g., student has "BCA", job accepts "BCA")
-          if (sd.includes(degLower)) return true;
-          // Job degree includes student degree (e.g., student has "BCA", job accepts "Bachelor of Computer Application")
-          if (degLower.includes(sd)) return true;
-          // Check abbreviations mapping
-          const studentAbbr = degreeAbbreviations[sd] || sd;
-          const jobAbbr = degreeAbbreviations[degLower] || degLower;
-          if (studentAbbr === jobAbbr) return true;
-          if (studentAbbr.includes(jobAbbr) || jobAbbr.includes(studentAbbr)) return true;
-          return false;
-        });
-      });
-    }
+    const anyGraduate = acceptedDegrees.some(d => String(d).trim().toLowerCase() === 'any graduate');
+    const meets = anyGraduate
+      ? studentDegrees.length > 0
+      : acceptedDegrees.some(deg => studentDegrees.some(sd => degreeMatches(sd, deg)));
 
     if (meets) passedCount++;
     details.higherEducation = {
@@ -319,11 +372,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
   const requiredSchools = eligibility.schools || [];
   if (requiredSchools.length > 0) {
     totalRequired++;
-    const studentSchool = (
-      student.resolvedProfile?.currentSchool ||
-      profile.currentSchool ||
-      ''
-    ).trim();
+    const studentSchool = String(resolved.currentSchool || '').trim();
     const meets = studentSchoolMatches(studentSchool, requiredSchools, options.schoolParents);
     if (meets) passedCount++;
     details.school = {
@@ -343,13 +392,14 @@ function calculateEligibilityMatch(student, job, options = {}) {
   const requiredCampuses = eligibility.campuses || [];
   if (requiredCampuses.length > 0) {
     totalRequired++;
-    const studentCampus = student.campus?.toString() || '';
-    const meets = requiredCampuses.some(c => c?.toString() === studentCampus);
+    // student.campus and the job's campuses may be ids or populated documents.
+    const studentCampus = idOf(student.campus);
+    const meets = !!studentCampus && requiredCampuses.some(c => idOf(c) === studentCampus);
     if (meets) passedCount++;
     details.campus = {
       required: true,
       meets,
-      studentValue: studentCampus,
+      studentValue: student.campus?.name || studentCampus,
       jobRequirement: `${requiredCampuses.length} campuses`,
       message: meets
         ? `Campus: Eligible`
@@ -362,10 +412,14 @@ function calculateEligibilityMatch(student, job, options = {}) {
   // Module (for School of Programming)
   if (eligibility.minModule) {
     totalRequired++;
-    const studentModule = profile.currentModule || '';
-    const studentModuleIndex = MODULE_HIERARCHY.indexOf(studentModule);
-    const requiredModuleIndex = MODULE_HIERARCHY.indexOf(eligibility.minModule);
-    const meets = studentModuleIndex >= requiredModuleIndex;
+    const studentModule = String(resolved.currentModule || '').trim();
+    const lowerHierarchy = MODULE_HIERARCHY.map(m => m.toLowerCase());
+    const studentModuleIndex = lowerHierarchy.indexOf(studentModule.toLowerCase());
+    const requiredModuleIndex = lowerHierarchy.indexOf(String(eligibility.minModule).trim().toLowerCase());
+    // Ordered modules compare by position; anything else (tracks, renamed modules) must match by name.
+    const meets = requiredModuleIndex >= 0 && studentModuleIndex >= 0
+      ? studentModuleIndex >= requiredModuleIndex
+      : !!studentModule && studentModule.toLowerCase() === String(eligibility.minModule).trim().toLowerCase();
     if (meets) passedCount++;
     details.module = {
       required: true,
@@ -404,7 +458,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
   // Gender (Female-only jobs)
   if (eligibility.femaleOnly) {
     totalRequired++;
-    const studentGender = student.gender || '';
+    const studentGender = resolved.gender;
     const meets = studentGender === 'female';
     if (meets) passedCount++;
     details.gender = {
@@ -424,7 +478,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
   const requiredAttendance = eligibility.minGharAttendance || eligibility.minAttendance;
   if (requiredAttendance) {
     totalRequired++;
-    const studentAttendance = profile.attendancePercentage || 0;
+    const studentAttendance = resolved.attendance;
     const meets = studentAttendance >= requiredAttendance;
     if (meets) passedCount++;
     details.attendance = {
@@ -443,7 +497,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
   // Minimum Months at Navgurukul
   if (eligibility.minMonthsAtNavgurukul) {
     totalRequired++;
-    const joiningDate = profile.dateOfJoining || profile.joiningDate;
+    const joiningDate = resolved.joiningDate;
     let monthsAtNavgurukul = 0;
 
     if (joiningDate) {
@@ -490,7 +544,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
   // Geographic Filters (Ghar Dashboard)
   if (eligibility.homestate) {
     totalRequired++;
-    const studentState = profile.hometown?.state || '';
+    const studentState = String(resolved.hometown?.state || '').trim();
     const meets = studentState.toLowerCase() === eligibility.homestate.toLowerCase();
     if (meets) passedCount++;
     details.homestate = {
@@ -504,7 +558,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
 
   if (eligibility.hometown) {
     totalRequired++;
-    const studentDistrict = profile.hometown?.district || '';
+    const studentDistrict = String(resolved.hometown?.district || '').trim();
     const meets = studentDistrict.toLowerCase() === eligibility.hometown.toLowerCase();
     if (meets) passedCount++;
     details.hometown = {
@@ -519,7 +573,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
   // Ghar Dashboard Statuses
   if (eligibility.requiredGharStatuses && eligibility.requiredGharStatuses.length > 0) {
     totalRequired++;
-    const studentStatus = profile.currentStatus || 'Active';
+    const studentStatus = String(resolved.currentStatus || 'Active');
     const meets = eligibility.requiredGharStatuses.some(s => s.toLowerCase() === studentStatus.toLowerCase());
     if (meets) passedCount++;
     details.gharStatus = {
@@ -534,7 +588,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
   // Academic Dashboard Metrics
   if (eligibility.minReadTheoryLevel) {
     totalRequired++;
-    const studentLevel = profile.readTheoryLevel || 0;
+    const studentLevel = resolved.readTheoryLevel;
     const reqLevel = parseFloat(eligibility.minReadTheoryLevel) || 0;
     const meets = studentLevel >= reqLevel;
     if (meets) passedCount++;
@@ -549,7 +603,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
 
   if (eligibility.minAtCoderRating) {
     totalRequired++;
-    const studentRating = profile.atCoderRating || 0;
+    const studentRating = resolved.atCoderRating;
     const reqRating = parseFloat(eligibility.minAtCoderRating) || 0;
     const meets = studentRating >= reqRating;
     if (meets) passedCount++;
@@ -566,7 +620,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
   const cefrOrder = ['', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
   if (eligibility.englishWriting) {
     totalRequired++;
-    const studentLevel = profile.englishProficiency?.writing || 'A1';
+    const studentLevel = resolved.englishWriting;
     const reqIndex = cefrOrder.indexOf(eligibility.englishWriting);
     const stuIndex = cefrOrder.indexOf(studentLevel);
     const meets = stuIndex >= reqIndex;
@@ -576,13 +630,13 @@ function calculateEligibilityMatch(student, job, options = {}) {
       meets,
       studentValue: studentLevel,
       jobRequirement: eligibility.englishWriting,
-      message: meets ? `Writing: ${studentLevel} (eligible)` : `Writing: Requires ${eligibility.englishWriting} or higher`
+      message: meets ? `Writing: ${studentLevel} (eligible)` : `Writing: ${studentLevel || 'Not assessed'} (requires ${eligibility.englishWriting} or higher)`
     };
   }
 
   if (eligibility.englishSpeaking) {
     totalRequired++;
-    const studentLevel = profile.englishProficiency?.speaking || 'A1';
+    const studentLevel = resolved.englishSpeaking;
     const reqIndex = cefrOrder.indexOf(eligibility.englishSpeaking);
     const stuIndex = cefrOrder.indexOf(studentLevel);
     const meets = stuIndex >= reqIndex;
@@ -592,7 +646,7 @@ function calculateEligibilityMatch(student, job, options = {}) {
       meets,
       studentValue: studentLevel,
       jobRequirement: eligibility.englishSpeaking,
-      message: meets ? `Speaking: ${studentLevel} (eligible)` : `Speaking: Requires ${eligibility.englishSpeaking} or higher`
+      message: meets ? `Speaking: ${studentLevel} (eligible)` : `Speaking: ${studentLevel || 'Not assessed'} (requires ${eligibility.englishSpeaking} or higher)`
     };
   }
 
@@ -608,10 +662,28 @@ function calculateEligibilityMatch(student, job, options = {}) {
  * Calculate custom requirements match
  * Note: This is based on what student has acknowledged/selected
  */
-function calculateRequirementsMatch(student, job, studentResponses = {}) {
+function calculateRequirementsMatch(student, job, studentResponses) {
   const customReqs = job.customRequirements || [];
   if (customReqs.length === 0) {
     return { met: 0, total: 0, percentage: 100, details: [] };
+  }
+
+  // Before applying, the student hasn't answered these yet: they confirm them in the
+  // apply form, which blocks sending until every mandatory one is ticked. Don't count
+  // unanswered questions against the match score.
+  if (!studentResponses) {
+    return {
+      met: 0,
+      total: customReqs.length,
+      percentage: 100,
+      pending: true,
+      details: customReqs.map(req => ({
+        requirement: req.requirement,
+        isMandatory: req.isMandatory,
+        studentResponse: null,
+        meets: null
+      }))
+    };
   }
 
   let metCount = 0;
