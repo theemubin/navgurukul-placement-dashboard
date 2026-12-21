@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const MOBILE_APP = require('../constants/mobileApp');
 const { auth } = require('../middleware/auth');
 const passport = require('../config/passport');
 const { createTokenEntry, consumeTokenEntry } = require('../utils/tokenStore');
@@ -275,9 +276,9 @@ router.get('/mobile/config', (req, res) => {
   res.json({
     googleClientId: process.env.GOOGLE_CLIENT_ID || null,
     dashboardUrl: getFrontendBase(),
-    latestVersion: process.env.MOBILE_APP_LATEST_VERSION || null,
-    minVersion: process.env.MOBILE_APP_MIN_VERSION || null,
-    downloadUrl: process.env.MOBILE_APP_DOWNLOAD_URL || null
+    latestVersion: MOBILE_APP.LATEST_VERSION,
+    minVersion: MOBILE_APP.MIN_VERSION,
+    downloadUrl: MOBILE_APP.DOWNLOAD_URL
   });
 });
 

@@ -85,11 +85,10 @@ set it to *In production* (no Google review is needed for email/profile scopes).
 | Variable | Value |
 |---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | service-account JSON (see `docs/PUSH_NOTIFICATIONS.md`) |
-| `MOBILE_APP_LATEST_VERSION` | e.g. `1.0.0` – the app shows "Update available" when it is older |
-| `MOBILE_APP_MIN_VERSION` | optional – older apps are blocked until updated |
-| `MOBILE_APP_DOWNLOAD_URL` | `https://github.com/theemubin/navgurukul-placement-dashboard/releases/latest/download/ng-placements.apk` |
-
 `GOOGLE_CLIENT_ID` is already set for the website and is reused.
+
+The app's latest version, minimum version and download link are not Render settings: they
+are in `backend/constants/mobileApp.js`.
 
 ---
 
@@ -101,7 +100,8 @@ Android Studio.
 - **Test build:** any push that changes `mobile/` builds an APK. Open the run in the
   **Actions** tab → **Artifacts** → `ng-placements-apk`. Without the keystore secrets it is a
   *debug* build: Google sign-in will not work in it (its signing key changes every run).
-- **Release:** bump `"version"` in `mobile/package.json`, merge, then create a tag:
+- **Release:** set `LATEST_VERSION` in `backend/constants/mobileApp.js` (and `"version"` in
+  `mobile/package.json`) to the new version, merge, then create a tag with the same version:
 
   ```bash
   git tag app-v1.0.0
@@ -114,8 +114,8 @@ Android Studio.
   The workflow builds a signed APK and publishes a GitHub Release with
   `ng-placements-1.0.0.apk` and `ng-placements.apk`. The run summary shows the SHA-1 of
   the signing key, which must match step 3.
-- **Tell installed apps about it:** set `MOBILE_APP_LATEST_VERSION` on Render to the new
-  version. Students see "Update available" and download it over the old one (login kept).
+- **Installed apps** learn about it from `LATEST_VERSION` once the backend has deployed the
+  merge: students see "Update available" and download it over the old one (login kept).
 
 ### Installing on a phone (share with students)
 1. Open the download link in Chrome and download `ng-placements.apk`.
