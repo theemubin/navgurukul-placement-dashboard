@@ -61,6 +61,11 @@ const people = {
     resolvedProfile: { currentSchool: 'Business', currentStatus: 'Dropout' } },
 };
 User.findOne = ({ email }) => ({ populate: async () => people[email] || null });
+const Campus = require('../models/Campus');
+Campus.findOne = async ({ name }) => [dharamshala, pune].find((c) => name.test(c.name)) || null;
+people['nolink@navgurukul.org'] = { email: 'nolink@navgurukul.org', role: 'student', firstName: 'Sita', lastName: 'R', isActive: true, campus: null,
+  resolvedProfile: { campus: 'dharamshala', currentSchool: 'Programming', currentStatus: 'Active' } };
+tokens['tok-nolink'] = { email: 'nolink@navgurukul.org', email_verified: true };
 
 const app = express();
 app.use('/api/attendance', router);
@@ -107,6 +112,10 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
   docs.set('users/gone@navgurukul.org', { name: 'Ravi P', school: 'Business', centre: 'pune', active: true, role: 'STUDENT' });
   await link('tok-gone');
   check('a dropout already in the app is switched off', docs.get('users/gone@navgurukul.org').active === false);
+
+  console.log('\nNo campus link, Ghar campus name');
+  r = await link('tok-nolink');
+  check('found by the Ghar campus name', r.status === 200 && docs.get('users/nolink@navgurukul.org')?.centre === 'dharamashala', JSON.stringify(r.body));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

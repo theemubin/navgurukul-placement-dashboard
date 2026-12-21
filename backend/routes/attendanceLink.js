@@ -17,7 +17,7 @@
 const express = require('express');
 const fs = require('fs');
 const User = require('../models/User');
-require('../models/Campus');
+const Campus = require('../models/Campus');
 
 const router = express.Router();
 const APP_NAME = 'attendance-link';
@@ -60,20 +60,20 @@ const activeStatuses = () => (process.env.ATTENDANCE_ACTIVE_STATUSES || 'Active,
 const day = (d) => (d instanceof Date && !isNaN(d) ? d.toISOString().slice(0, 10) : '');
 
 /** What the attendance app should know about [user], or null if they don't belong in it. */
-const profileFor = (user) => {
-  if (!user || !user.campus) return null;
-  const centre = centreId(user.campus);
+const profileFor = (user, campus = user?.campus) => {
+  if (!user || !campus) return null;
+  const centre = centreId(campus);
   if (!/^[a-z0-9-]{2,30}$/.test(centre)) return null;
   const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
   if (user.role === 'campus_poc') {
-    return { centre, centreName: user.campus.name, name, school: '', role: 'MANAGER', active: user.isActive !== false, counted: false, joined: '' };
+    return { centre, centreName: campus.name, name, school: '', role: 'MANAGER', active: user.isActive !== false, counted: false, joined: '' };
   }
   if (user.role !== 'student') return null;
   const p = user.resolvedProfile || {};
   const name2 = `${p.firstName || ''} ${p.lastName || ''}`.trim() || name;
   const status = String(p.currentStatus || 'Active').toLowerCase();
   return {
-    centre, centreName: user.campus.name, name: name2, school: p.currentSchool || '', role: 'STUDENT',
+    centre, centreName: campus.name, name: name2, school: p.currentSchool || '', role: 'STUDENT',
     active: user.isActive !== false && activeStatuses().includes(status), counted: true, joined: day(p.joiningDate),
   };
 };
@@ -141,7 +141,14 @@ router.post('/link', async (req, res) => {
 
   try {
     const user = await User.findOne({ email }).populate('campus', 'name code isActive');
-    const p = profileFor(user);
+    // No campus link, but Ghar gave a campus name: find the campus by that name (as the Ghar sync does).
+    let campus = user?.campus;
+    if (user && !campus) {
+      const name = String(user.resolvedProfile?.campus || '').trim();
+      if (name) campus = await Campus.findOne({ name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
+    }
+    const p = profileFor(user, campus);
+    if (!p) console.log(`Attendance link: ${email} not added (${!user ? 'no such user' : !campus ? 'no campus' : `role ${user.role}`})`);
     if (!p) return res.status(404).json({ message: 'Not found in the placement dashboard.' });
     const admin = require('firebase-admin');
     const result = await save(app.firestore(), admin, email, p);
