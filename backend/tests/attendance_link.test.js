@@ -9,6 +9,10 @@ process.env.ATTENDANCE_CENTRE_MAP = 'DHARAMSHALA=dharamashala';
 const express = require('express');
 const request = require('supertest');
 const User = require('../models/User');
+// Fake Ghar: records who was refreshed, changes nothing.
+const gharApi = require('../services/gharApiService');
+const gharSynced = [];
+gharApi.syncStudentData = async (email) => { gharSynced.push(email); };
 const router = require('../routes/attendanceLink');
 
 let passed = 0;
@@ -55,7 +59,8 @@ const dharamshala = { name: 'Dharamshala', code: 'DHARAMSHALA' };
 const pune = { name: 'Pune', code: 'PUNE' };
 const people = {
   'asha@navgurukul.org': { email: 'asha@navgurukul.org', role: 'student', firstName: 'Asha', lastName: 'K', isActive: true, campus: dharamshala,
-    resolvedProfile: { firstName: 'Asha', lastName: 'Kumari', currentSchool: 'Programming', currentStatus: 'Active', joiningDate: new Date('2026-07-01') } },
+    resolvedProfile: { firstName: 'Asha', lastName: 'Kumari', currentSchool: 'Programming', currentStatus: 'Active', joiningDate: new Date('2026-07-01'), attendancePercentage: 91.5 },
+    studentProfile: { externalData: { ghar: { attendancePercentage: { value: 91.5, lastUpdated: new Date() } } } } },
   'poc@navgurukul.org': { email: 'poc@navgurukul.org', role: 'campus_poc', firstName: 'Meera', lastName: 'S', isActive: true, campus: dharamshala },
   'gone@navgurukul.org': { email: 'gone@navgurukul.org', role: 'student', firstName: 'Ravi', lastName: 'P', isActive: true, campus: pune,
     resolvedProfile: { currentSchool: 'Business', currentStatus: 'Dropout' } },
@@ -89,6 +94,8 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
   check('added', r.status === 200 && r.body.result === 'added', JSON.stringify(r.body));
   check('centre from the map, school, name', asha?.centre === 'dharamashala' && asha.school === 'Programming' && asha.name === 'Asha Kumari', JSON.stringify(asha));
   check('student, counted, active, joined, stamped', asha.role === 'STUDENT' && asha.counted === true && asha.active === true && asha.joined === '2026-07-01' && asha.updatedAt === STAMP);
+  check('Ghar attendance and its date saved', asha.gharAttendance === 91.5 && asha.gharAttendanceAt === new Date().toISOString().slice(0, 10), JSON.stringify(asha));
+  check('fresh Ghar data is not refreshed', !gharSynced.includes('asha@navgurukul.org'));
   check('centre created with the campus name', docs.get('centres/dharamashala')?.name === 'Dharamshala');
   r = await link('tok-asha');
   check('second sign-in writes nothing', r.body.result === 'unchanged');
@@ -115,6 +122,13 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
 
   console.log('\nNo campus link, Ghar campus name');
   r = await link('tok-nolink');
+  check('stale Ghar data is refreshed first', gharSynced.includes('nolink@navgurukul.org'));
+  check('no Ghar rate is saved as null', docs.get('users/nolink@navgurukul.org')?.gharAttendance === null);
+  console.log('\nGhar slow');
+  gharApi.syncStudentData = () => new Promise(() => {});
+  const t0 = Date.now();
+  const late = await router._internals.freshFromGhar({ role: 'student', email: 'x@y.org' }, 200);
+  check('a slow Ghar is not waited on past the limit', late === false && Date.now() - t0 < 1000);
   check('found by the Ghar campus name', r.status === 200 && docs.get('users/nolink@navgurukul.org')?.centre === 'dharamashala', JSON.stringify(r.body));
 
   console.log(`\n${passed} passed, ${failed} failed`);
