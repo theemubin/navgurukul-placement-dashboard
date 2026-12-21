@@ -1,6 +1,6 @@
 {
   "name": "navgurukul-placements-app",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "NavGurukul Placements student Android app (Capacitor)",
   "type": "module",
@@ -19,6 +19,7 @@
     "@capacitor/preferences": "^9.0.2",
     "@capacitor/push-notifications": "^9.0.2",
     "@capgo/capacitor-social-login": "^9.0.3",
+    "@capgo/capacitor-updater": "^9.1.7",
     "lucide-react": "^0.303.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

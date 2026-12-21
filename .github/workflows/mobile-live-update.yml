@@ -1,0 +1,111 @@
+# Publishes the student app's screens (mobile/ web code) as a live update, so installed apps get
+# them without a new APK. See mobile/src/lib/liveUpdate.js for how the app picks it up.
+#
+# Every push to main that changes mobile/ builds the web code into a zip and puts it, with a
+# manifest, in the "app-live" GitHub release (a prerelease, so /releases/latest stays the APK).
+# The backend passes the manifest on to the app (GET /api/auth/mobile/config -> liveUpdate).
+#
+# - Apps download it in the background and switch to it the next time they are closed or
+#   sent to the background.
+# - Only apps whose APK has the same native fingerprint use it (scripts/native-fingerprint.mjs):
+#   a change to native plugins, capacitor.config.json or mobile/android needs a new APK first.
+# - To undo a bad update, revert the commit on main: that publishes the old code as a newer update.
+#   An update that fails to start is rolled back on the phone automatically.
+name: App live update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-live-update.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-live-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Work out version and fingerprint
+        id: v
+        run: |
+          APP="$(node -p "require('./package.json').version")"
+          VERSION="${APP}-live.${{ github.run_number }}"
+          FINGERPRINT="$(node scripts/native-fingerprint.mjs)"
+          echo "app=${APP}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=${FINGERPRINT}" >> "$GITHUB_OUTPUT"
+          echo "Live update ${VERSION} for APKs with native fingerprint ${FINGERPRINT}"
+
+      - name: Build the web app
+        env:
+          VITE_API_URL: ${{ vars.MOBILE_API_URL }}
+          VITE_APP_VERSION: ${{ steps.v.outputs.app }}
+          VITE_LIVE_VERSION: ${{ steps.v.outputs.version }}
+          VITE_NATIVE_FINGERPRINT: ${{ steps.v.outputs.fingerprint }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -f dist/index.html
+
+      - name: Zip and write the manifest
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          FINGERPRINT: ${{ steps.v.outputs.fingerprint }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          ZIP="bundle-${VERSION}.zip"
+          (cd dist && zip -qr -X "../${ZIP}" . -x '.*' -x '*/.*')
+          SUM="$(sha256sum "${ZIP}" | cut -d' ' -f1)"
+          ZIP="${ZIP}" SUM="${SUM}" node -e '
+            const e = process.env;
+            const manifest = {
+              version: e.VERSION,
+              url: `https://github.com/${e.REPO}/releases/download/app-live/${e.ZIP}`,
+              checksum: e.SUM,
+              fingerprint: e.FINGERPRINT,
+              commit: e.COMMIT,
+              builtAt: new Date().toISOString()
+            };
+            require("fs").writeFileSync("live-manifest.json", JSON.stringify(manifest, null, 2));
+            console.log(manifest);
+          '
+          echo "zip=${ZIP}" >> "$GITHUB_ENV"
+          echo "### Live update ${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Native fingerprint \`${FINGERPRINT}\`, $(du -h "${ZIP}" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish to the app-live release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view app-live >/dev/null 2>&1; then
+            gh release create app-live --prerelease --latest=false --target "${{ github.sha }}" \
+              --title "App live updates" \
+              --notes "Live updates for the student app, published by the App live update workflow. Not for download: installed apps pick these up by themselves. The APK is in the latest release."
+          fi
+          # The zip first, so the manifest never points at a file that is not there yet.
+          gh release upload app-live "${zip}" --clobber
+          gh release upload app-live live-manifest.json --clobber
+          # Keep the 5 newest zips.
+          gh release view app-live --json assets \
+            --jq '[.assets[] | select(.name | startswith("bundle-"))] | sort_by(.createdAt) | reverse | .[5:][] | .name' \
+            | while read -r name; do gh release delete-asset app-live "$name" -y; done

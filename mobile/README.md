@@ -94,25 +94,56 @@ are in `backend/constants/mobileApp.js`.
 
 ## Building and releasing
 
+There are two ways a change reaches students:
+
+| Change | How it reaches students |
+|---|---|
+| Screens and app logic (`mobile/src`, styles, text) | **Live update**: automatic, no new APK |
+| Native shell: Capacitor plugins, `capacitor.config.json`, `mobile/android/`, app icon or name | **New APK**: students install it over the old one |
+
+### Live updates (most changes)
+
+Merge to `main`. The **App live update** workflow (`.github/workflows/mobile-live-update.yml`) builds
+`mobile/` into a zip and publishes it, with `live-manifest.json`, in the `app-live` GitHub release
+(a prerelease, so "latest release" stays the APK). The backend passes the manifest on to the app
+(`GET /api/auth/mobile/config` → `liveUpdate`, cached for 5 minutes).
+
+On the phone (`src/lib/liveUpdate.js`, plugin `@capgo/capacitor-updater`, self-hosted, stats off):
+- the app checks when it opens and when it comes back to the foreground (at most every 10 minutes),
+  downloads a newer update quietly and checks its SHA-256;
+- it switches to the update the next time the app is closed or sent to the background, so
+  nobody is interrupted;
+- an update that fails to start is rolled back to the last working version within 10 seconds, and
+  is never tried again;
+- an update is only used on an APK with the same **native fingerprint**
+  (`node scripts/native-fingerprint.mjs`). After a native change, phones keep their current
+  screens until they install the new APK.
+
+**Which update is a phone on?** More screen → bottom line, e.g. `NG Placements v1.0.2 · update 7`.
+**Undo a bad update:** revert the commit on `main`. That publishes the old code as a newer update.
+
+### APK releases (native changes only)
+
 The APK is built by GitHub Actions (`.github/workflows/android-apk.yml`), so nobody needs
 Android Studio.
 
 - **Test build:** any push that changes `mobile/` builds an APK. Open the run in the
   **Actions** tab → **Artifacts** → `ng-placements-apk`. Without the keystore secrets it is a
   *debug* build: Google sign-in will not work in it (its signing key changes every run).
-- **Release:** set `LATEST_VERSION` in `backend/constants/mobileApp.js` (and `"version"` in
-  `mobile/package.json`) to the new version, merge, then create a tag with the same version:
+- **Release:** set `"version"` in `mobile/package.json` and `LATEST_VERSION` in
+  `backend/constants/mobileApp.js` to the new version, merge, then create a tag with the same
+  version (the build stops if the three don't match):
 
   ```bash
-  git tag app-v1.0.0
+  git tag app-v1.0.3
   ```
 
   ```bash
-  git push origin app-v1.0.0
+  git push origin app-v1.0.3
   ```
 
   The workflow builds a signed APK and publishes a GitHub Release with
-  `ng-placements-1.0.0.apk` and `ng-placements.apk`. The run summary shows the SHA-1 of
+  `ng-placements-1.0.3.apk` and `ng-placements.apk`. The run summary shows the SHA-1 of
   the signing key, which must match step 3.
 - **Installed apps** learn about it from `LATEST_VERSION` once the backend has deployed the
   merge: students see "Update available" and download it over the old one (login kept).

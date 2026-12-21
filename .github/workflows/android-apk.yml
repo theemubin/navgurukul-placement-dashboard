@@ -69,14 +69,30 @@ jobs:
           else
             NAME="$(node -p "require('./package.json').version")"
           fi
+          # A release tag must match mobile/package.json (live updates are named after it and are refused
+          # by an APK with a higher version) and backend LATEST_VERSION (the update banner).
+          if [[ "${GITHUB_REF}" == refs/tags/app-v* ]]; then
+            PKG="$(node -p "require('./package.json').version")"
+            LATEST="$(node -p "require('../backend/constants/mobileApp.js').LATEST_VERSION")"
+            if [ "$PKG" != "$NAME" ] || [ "$LATEST" != "$NAME" ]; then
+              echo "::error::Tag says ${NAME}, but mobile/package.json says ${PKG} and backend/constants/mobileApp.js LATEST_VERSION says ${LATEST}. Set both to ${NAME}, merge, and tag again."
+              exit 1
+            fi
+          fi
+          FINGERPRINT="$(node scripts/native-fingerprint.mjs)"
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-          echo "Version ${NAME} (code ${{ github.run_number }})"
+          echo "fingerprint=${FINGERPRINT}" >> "$GITHUB_OUTPUT"
+          echo "Version ${NAME} (code ${{ github.run_number }}), native fingerprint ${FINGERPRINT}"
 
       - name: Install and build the web app
         env:
           VITE_API_URL: ${{ vars.MOBILE_API_URL }}
           VITE_APP_VERSION: ${{ steps.version.outputs.name }}
+          # Live updates (mobile/src/lib/liveUpdate.js): this APK's own code, and the fingerprint
+          # a live update must match to be used on it.
+          VITE_LIVE_VERSION: ${{ steps.version.outputs.name }}
+          VITE_NATIVE_FINGERPRINT: ${{ steps.version.outputs.fingerprint }}
         run: |
           npm ci --no-audit --no-fund
           npm run build

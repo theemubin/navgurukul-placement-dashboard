@@ -23,6 +23,7 @@
     "test:job-form": "node tests/job_form.test.js",
     "test:application-statuses": "node tests/application_statuses.test.js",
     "test:legacy-statuses": "node tests/legacy_application_statuses.test.js",
+    "test:live-update": "node tests/live_update.test.js",
     "test:application-screens": "node tests/application_screens.test.js",
     "test:student-profile": "node tests/student_profile.test.js",
     "repair:lost-status-updates": "node scripts/repair-lost-application-status-updates.js",

@@ -12,6 +12,11 @@ process.env.GOOGLE_CLIENT_ID = 'web-client-id.apps.googleusercontent.com';
 process.env.JWT_SECRET = 'mobile-auth-test-secret';
 process.env.NODE_ENV = 'test';
 process.env.FRONTEND_URL = 'https://dashboard.test.local/';
+// The live-update manifest is on GitHub: answer "not published" instead of calling the network.
+const realFetch = global.fetch;
+global.fetch = async (url, ...rest) => (String(url).includes('live-manifest.json')
+  ? { ok: false, status: 404, json: async () => ({}) }
+  : realFetch(url, ...rest));
 // Old Render variables left behind must not change what the app is told.
 process.env.MOBILE_APP_LATEST_VERSION = '0.0.1';
 process.env.MOBILE_APP_DOWNLOAD_URL = 'https://stale.test.local/app.apk';
