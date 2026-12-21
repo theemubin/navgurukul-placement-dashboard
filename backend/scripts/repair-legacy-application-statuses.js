@@ -4,8 +4,13 @@
  * Before the fix in PR #47, some applications were saved with their job's stage:
  *  - "closed": the job was cancelled (the "closed" job stage is shown as Cancelled). Today the app
  *    rejects a cancelled job's open applications with the coordinator's reason, so these become
- *    "rejected". Applications that were already rejected before the job was cancelled get their
- *    rejection back, with its original note; the others get the job's cancellation reason.
+ *    "rejected". A rejection needs a reason from a coordinator, so none is made up here:
+ *      - an application rejected before the job was cancelled gets that rejection back with its
+ *        own note;
+ *      - otherwise the reason the coordinator gave when cancelling the job is used;
+ *      - with neither, it is flagged needsRejectionReason, and its job's coordinator is asked for
+ *        the reason in the "Rejection reasons needed" pop-up on their dashboard
+ *        (GET/PUT /api/applications/missing-reasons), which also tells the student.
  *  - "filled": copied onto applicants when the job was marked Filled. "filled" now means
  *    "selected", but "selected" counts as a placement, so an application only becomes "selected"
  *    when something tied to that application shows the student was hired: an earlier
@@ -13,7 +18,7 @@
  *    record. The rest are listed by id for review and left alone. After checking them, promote the
  *    ones that were hired with --also-select <id,id,...>.
  *
- * Only the status changes, with a status-history entry and a note; no notifications are sent
+ * Only the status changes, with a status-history entry; this script sends no notifications
  * (these jobs ended long ago), and placement counts, student "Placed" status and post-placement
  * records are not touched. Each update only applies while the application still holds the old
  * value, so a change made in the app meanwhile is never overwritten.
@@ -32,8 +37,6 @@ const Job = require('../models/Job');
 const PostPlacementTracking = require('../models/PostPlacementTracking');
 const FeaturedPlacement = require('../models/FeaturedPlacement');
 
-const GENERIC_CANCEL_NOTE = 'Job cancelled by the placement team.';
-const RESTORED_REJECTION_NOTE = 'Rejected before the job was cancelled; status restored.';
 const HIRED_HISTORY_STATUSES = ['selected', 'offered'];
 
 const lastEntry = (list, test) => [...(list || [])].reverse().find(test);
@@ -88,20 +91,20 @@ const planRepairs = async ({ alsoSelect = [] } = {}) => {
 
     if (application.status === 'closed') {
       const before = lastEntry(application.statusHistory, (h) => h.status && h.status !== 'closed');
-      if (before && before.status === 'rejected') {
-        const note = (application.statusComment || before.comment || application.feedback || RESTORED_REJECTION_NOTE).toString().trim();
-        toReject.push({ id, job: String(application.job), reason: 'was rejected before', note, historyComment: RESTORED_REJECTION_NOTE, keepFeedback: true });
-      } else {
-        const note = cancellationNote(job) || GENERIC_CANCEL_NOTE;
-        toReject.push({
-          id,
-          job: String(application.job),
-          reason: before ? `was ${before.status}` : 'no earlier status',
-          note,
-          historyComment: note,
-          keepFeedback: Boolean((application.feedback || '').toString().trim())
-        });
-      }
+      const wasRejected = Boolean(before && before.status === 'rejected');
+      // Only a coordinator's own words count as a reason: the earlier rejection's note, or the
+      // reason given when the job was cancelled. Other feedback (e.g. interview tips) is not one.
+      const note = (wasRejected
+        ? (application.statusComment || before.comment || application.feedback || '')
+        : cancellationNote(job)).toString().trim();
+      toReject.push({
+        id,
+        job: String(application.job),
+        before: wasRejected ? 'was rejected before' : (before ? `was ${before.status}` : 'no earlier status'),
+        note,
+        reasonFrom: note ? (wasRejected ? 'earlier rejection' : 'job cancellation') : null,
+        keepFeedback: Boolean((application.feedback || '').toString().trim())
+      });
       continue;
     }
 
@@ -132,11 +135,17 @@ const applyRepairs = async ({ toReject, toSelect }) => {
   const result = { rejected: 0, selected: 0, changedMeanwhile: 0 };
 
   for (const change of toReject) {
-    const set = { status: 'rejected', statusComment: change.note };
-    if (!change.keepFeedback) set.feedback = change.note;
+    const set = { status: 'rejected' };
+    if (change.note) {
+      set.statusComment = change.note;
+      if (!change.keepFeedback) set.feedback = change.note;
+    } else {
+      // Empty comment: the coordinator's reason fills it in (PUT /api/applications/missing-reasons).
+      set.needsRejectionReason = true;
+    }
     const { modifiedCount } = await Application.updateOne(
       { _id: change.id, status: 'closed' },
-      { $set: set, $push: { statusHistory: { status: 'rejected', changedAt: now, comment: change.historyComment } } }
+      { $set: set, $push: { statusHistory: { status: 'rejected', changedAt: now, comment: change.note } } }
     );
     if (modifiedCount) result.rejected++; else result.changedMeanwhile++;
   }
@@ -185,9 +194,13 @@ const run = async () => {
   }
 
   console.log('\n"closed" -> "rejected"');
-  Object.entries(countBy(plan.toReject, 'reason')).forEach(([reason, n]) => console.log(`  ${reason}: ${n}`));
-  console.log(`  using the job's cancellation reason: ${plan.toReject.filter((c) => c.reason !== 'was rejected before' && c.note !== GENERIC_CANCEL_NOTE).length}`);
-  console.log(`  using "${GENERIC_CANCEL_NOTE}": ${plan.toReject.filter((c) => c.note === GENERIC_CANCEL_NOTE).length}`);
+  Object.entries(countBy(plan.toReject, 'before')).forEach(([before, n]) => console.log(`  ${before}: ${n}`));
+  console.log('  reason:');
+  console.log(`    earlier rejection's note:            ${plan.toReject.filter((c) => c.reasonFrom === 'earlier rejection').length}`);
+  console.log(`    reason the job was cancelled with:   ${plan.toReject.filter((c) => c.reasonFrom === 'job cancellation').length}`);
+  console.log(`    none: coordinator will be asked:     ${plan.toReject.filter((c) => !c.reasonFrom).length}`);
+  const askJobs = new Set(plan.toReject.filter((c) => !c.reasonFrom).map((c) => c.job));
+  if (askJobs.size) console.log(`    (across ${askJobs.size} jobs)`);
 
   console.log('\n"filled" -> "selected"');
   plan.toSelect.forEach((c) => console.log(`  - application ${c.id} (job ${c.job}): ${c.evidence.join(', ')}`));
@@ -199,7 +212,7 @@ const run = async () => {
   if (apply) result = await applyRepairs(plan);
 
   console.log('\nSummary');
-  console.log(`  "closed" to become "rejected":  ${plan.toReject.length}`);
+  console.log(`  "closed" to become "rejected":  ${plan.toReject.length} (${plan.toReject.filter((c) => !c.reasonFrom).length} need a coordinator's reason)`);
   console.log(`  "filled" to become "selected":  ${plan.toSelect.length}`);
   console.log(`  "filled" left for review:       ${plan.review.length}`);
   if (result) {
@@ -222,4 +235,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { planRepairs, applyRepairs, parseAlsoSelect, GENERIC_CANCEL_NOTE, RESTORED_REJECTION_NOTE };
+module.exports = { planRepairs, applyRepairs, parseAlsoSelect };

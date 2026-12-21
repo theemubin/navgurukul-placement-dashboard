@@ -1,6 +1,8 @@
 // scripts/repair-legacy-application-statuses.js:
-//  - "closed" (copied from a cancelled job) becomes "rejected": an earlier rejection is restored with
-//    its own note, otherwise the job's cancellation reason (or a generic note) is used;
+//  - "closed" (copied from a cancelled job) becomes "rejected" with a coordinator's own reason: the
+//    earlier rejection's note, or the reason the job was cancelled with; with neither, no reason is
+//    made up: it is flagged needsRejectionReason, appears in GET /api/applications/missing-reasons
+//    and is cleared when a coordinator saves one;
 //  - "filled" becomes "selected" only with proof of hiring tied to that application
 //    (history, offer details, post-placement or featured-placement record) or --also-select;
 //    the rest are only listed;
@@ -12,6 +14,11 @@
 // Empty, not deleted: dotenv never overrides a variable that is already set.
 process.env.MONGODB_URI = '';
 process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'legacy-statuses-test-secret';
+delete process.env.REDIS_URL;
+delete process.env.DISCORD_BOT_TOKEN;
+delete process.env.FIREBASE_SERVICE_ACCOUNT;
+delete process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
 
 const silence = ['debug', 'log', 'error', 'warn'];
 const originalConsole = {};
@@ -19,6 +26,9 @@ silence.forEach(k => { originalConsole[k] = console[k]; console[k] = () => {}; }
 const say = (...a) => originalConsole.log(...a);
 
 const mongoose = require('mongoose');
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const request = require('supertest');
 
 let passed = 0;
 let failed = 0;
@@ -38,8 +48,9 @@ const section = (t) => say(`\n${t}`);
   const Application = require('../models/Application');
   const PostPlacementTracking = require('../models/PostPlacementTracking');
   const FeaturedPlacement = require('../models/FeaturedPlacement');
+  const Notification = require('../models/Notification');
   const {
-    planRepairs, applyRepairs, parseAlsoSelect, GENERIC_CANCEL_NOTE, RESTORED_REJECTION_NOTE
+    planRepairs, applyRepairs, parseAlsoSelect
   } = require('../scripts/repair-legacy-application-statuses');
 
   check('test process cannot see the real database URL', !process.env.MONGODB_URI);
@@ -70,6 +81,10 @@ const section = (t) => say(`\n${t}`);
     status: 'closed', statusHistory: [{ status: 'hr_shortlisting', changedAt: day(2) }, { status: 'closed', changedAt: day(10) }]
   });
   const noHistory = await mkApp(cancelledNoReason, { status: 'closed' });
+  const noHistory2 = await mkApp(cancelledNoReason, { status: 'closed' });
+  const rejectedNoNote = await mkApp(cancelledWithReason, {
+    status: 'closed', statusHistory: [{ status: 'rejected', changedAt: day(1) }, { status: 'closed', changedAt: day(10) }]
+  });
   const withOwnNote = await mkApp(cancelledNoReason, { status: 'closed', feedback: 'Coordinator note' });
 
   // "filled" applications
@@ -90,7 +105,12 @@ const section = (t) => say(`\n${t}`);
   const plan = await planRepairs({ alsoSelect: [String(filledManual._id)] });
   const after = await Application.find().lean();
   check('planning changed no document', JSON.stringify(before) === JSON.stringify(after));
-  check('all 4 "closed" applications planned as rejected', plan.toReject.length === 4, JSON.stringify(plan.toReject));
+  check('all 6 "closed" applications planned as rejected', plan.toReject.length === 6, JSON.stringify(plan.toReject));
+  const planFor = (a) => plan.toReject.find(c => c.id === String(a._id));
+  check("earlier rejection's note is the reason", planFor(wasRejected).reasonFrom === 'earlier rejection' && planFor(wasRejected).note === 'Weak SQL');
+  check("job's cancellation reason is used for one still in the pipeline", planFor(wasInPipeline).reasonFrom === 'job cancellation');
+  check("earlier rejection without a note: no reason, not the job's cancellation reason", planFor(rejectedNoNote).note === '' && !planFor(rejectedNoNote).reasonFrom);
+  check('other feedback is not taken as a rejection reason', planFor(withOwnNote).note === '' && !planFor(withOwnNote).reasonFrom);
   const selectIds = plan.toSelect.map(c => c.id).sort();
   const expectedSelect = [filledHistory, filledOffer, filledTracked, filledFeatured, filledManual].map(a => String(a._id)).sort();
   check('"filled" with proof (and --also-select) planned as selected', JSON.stringify(selectIds) === JSON.stringify(expectedSelect), JSON.stringify(plan.toSelect));
@@ -110,13 +130,13 @@ const section = (t) => say(`\n${t}`);
   // A coordinator changes one application between the dry run and --apply.
   await Application.updateOne({ _id: noHistory._id }, { $set: { status: 'withdrawn' } });
   const result = await applyRepairs(plan);
-  check('3 rejected, 5 selected, 1 skipped as changed meanwhile',
-    result.rejected === 3 && result.selected === 5 && result.changedMeanwhile === 1, JSON.stringify(result));
+  check('5 rejected, 5 selected, 1 skipped as changed meanwhile',
+    result.rejected === 5 && result.selected === 5 && result.changedMeanwhile === 1, JSON.stringify(result));
 
   let doc = await reload(wasRejected);
   check('earlier rejection restored with its own note',
-    doc.status === 'rejected' && doc.statusComment === 'Weak SQL' && doc.feedback === 'Weak SQL', JSON.stringify(doc));
-  check('restored rejection: history says so', doc.statusHistory.at(-1).comment === RESTORED_REJECTION_NOTE);
+    doc.status === 'rejected' && doc.statusComment === 'Weak SQL' && doc.feedback === 'Weak SQL' && !doc.needsRejectionReason, JSON.stringify(doc));
+  check('restored rejection: history entry carries the note', doc.statusHistory.at(-1).comment === 'Weak SQL');
 
   doc = await reload(wasInPipeline);
   check("in-pipeline application rejected with the job's cancellation reason",
@@ -124,8 +144,11 @@ const section = (t) => say(`\n${t}`);
   check('one history entry added', doc.statusHistory.length === 3 && doc.statusHistory.at(-1).status === 'rejected');
 
   doc = await reload(withOwnNote);
-  check('job without a reason: generic note, coordinator feedback kept',
-    doc.status === 'rejected' && doc.statusComment === GENERIC_CANCEL_NOTE && doc.feedback === 'Coordinator note', JSON.stringify(doc));
+  check('no reason: rejected and flagged for the coordinator, existing feedback kept, no note made up',
+    doc.status === 'rejected' && doc.needsRejectionReason === true && !doc.statusComment && doc.feedback === 'Coordinator note'
+      && doc.statusHistory.at(-1).status === 'rejected' && !doc.statusHistory.at(-1).comment, JSON.stringify(doc));
+  check('earlier rejection without a note is flagged too', (await reload(rejectedNoNote)).needsRejectionReason === true);
+  check('no notification sent by the script', (await Notification.countDocuments()) === 0);
 
   check('application changed meanwhile was not overwritten', (await reload(noHistory)).status === 'withdrawn');
 
@@ -134,6 +157,24 @@ const section = (t) => say(`\n${t}`);
     doc.status === 'selected' && /offer details/.test(doc.statusHistory.at(-1).comment), JSON.stringify(doc));
   check('"filled" without proof left as is', (await reload(filledNoProof)).status === 'filled');
   check('applied application untouched', (await reload(normal)).status === 'applied');
+
+  section("Coordinator's pop-up");
+  const app = express();
+  app.use(express.json());
+  app.use('/api/applications', require('../routes/applications'));
+  const as = { Authorization: `Bearer ${jwt.sign({ userId: String(coordinator._id) }, process.env.JWT_SECRET)}` };
+  let res = await request(app).get('/api/applications/missing-reasons').set(as);
+  const listed = (res.body.companies || []).flatMap(c => c.jobs).flatMap(j => j.applications).map(a => String(a.applicationId)).sort();
+  const flagged = [withOwnNote, rejectedNoNote, noHistory2].map(a => String(a._id)).sort();
+  check("flagged applications appear in the job coordinator's missing-reasons list",
+    res.status === 200 && JSON.stringify(listed) === JSON.stringify(flagged), `${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
+  res = await request(app).put('/api/applications/missing-reasons').set(as)
+    .send({ reasons: [{ applicationId: String(rejectedNoNote._id), reason: 'Did not clear the technical round' }] });
+  doc = await reload(rejectedNoNote);
+  check("coordinator's reason is saved and the flag cleared",
+    res.status === 200 && doc.statusComment === 'Did not clear the technical round' && !doc.needsRejectionReason
+      && doc.statusHistory.at(-1).comment === 'Did not clear the technical round', `${res.status} ${JSON.stringify(doc)}`);
+  check('the student is told the reason', (await Notification.countDocuments({ recipient: rejectedNoNote.student })) === 1);
 
   const again = await applyRepairs(plan);
   check('applying the same plan twice changes nothing', again.rejected === 0 && again.selected === 0);
