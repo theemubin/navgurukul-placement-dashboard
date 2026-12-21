@@ -12,9 +12,9 @@ process.env.GOOGLE_CLIENT_ID = 'web-client-id.apps.googleusercontent.com';
 process.env.JWT_SECRET = 'mobile-auth-test-secret';
 process.env.NODE_ENV = 'test';
 process.env.FRONTEND_URL = 'https://dashboard.test.local/';
-process.env.MOBILE_APP_LATEST_VERSION = '1.2.0';
-process.env.MOBILE_APP_MIN_VERSION = '1.0.0';
-process.env.MOBILE_APP_DOWNLOAD_URL = 'https://dashboard.test.local/app.apk';
+// Old Render variables left behind must not change what the app is told.
+process.env.MOBILE_APP_LATEST_VERSION = '0.0.1';
+process.env.MOBILE_APP_DOWNLOAD_URL = 'https://stale.test.local/app.apk';
 
 const silence = ['debug', 'log', 'error', 'warn', 'info'];
 const originalConsole = {};
@@ -74,8 +74,12 @@ const googleToken = (fields) => JSON.stringify({ sub: `g-${fields.email}`, email
   section('App config');
   const cfg = await request(app).get('/api/auth/mobile/config');
   check('config is public and returns the sign-in client ID', cfg.status === 200 && cfg.body.googleClientId === process.env.GOOGLE_CLIENT_ID);
-  check('config returns version info for update checks',
-    cfg.body.latestVersion === '1.2.0' && cfg.body.minVersion === '1.0.0' && cfg.body.downloadUrl.endsWith('.apk'));
+  const MOBILE_APP = require('../constants/mobileApp');
+  check('config returns version info from constants/mobileApp.js, not environment variables',
+    cfg.body.latestVersion === MOBILE_APP.LATEST_VERSION && cfg.body.minVersion === MOBILE_APP.MIN_VERSION
+      && cfg.body.downloadUrl === MOBILE_APP.DOWNLOAD_URL, JSON.stringify(cfg.body));
+  check('latest version looks like a version number', /^\d+\.\d+\.\d+$/.test(MOBILE_APP.LATEST_VERSION));
+  check('download link is the latest release APK', /\/releases\/latest\/download\/ng-placements\.apk$/.test(MOBILE_APP.DOWNLOAD_URL));
   check('config returns the dashboard URL without trailing slash', cfg.body.dashboardUrl === 'https://dashboard.test.local');
 
   section('Sign in');

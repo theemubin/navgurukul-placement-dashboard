@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { authAPI } from '../services/api';
 
-// Download link for the student Android app, from the server's MOBILE_APP_DOWNLOAD_URL.
+// Download link for the student Android app, from the server (backend/constants/mobileApp.js).
 // Null until it is set, so nothing about the app shows before a release exists.
 let cached;
 let pending;

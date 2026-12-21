@@ -6,8 +6,8 @@ import { compareVersions, getAppVersion, isNative, openExternal } from '../lib/n
 const UpdateContext = createContext({ updateAvailable: false });
 
 // APKs installed outside the Play Store don't update themselves: the backend
-// says which version is newest (MOBILE_APP_LATEST_VERSION) and which is the
-// oldest that still works (MOBILE_APP_MIN_VERSION).
+// says which version is newest and which is the oldest that still works
+// (LATEST_VERSION and MIN_VERSION in backend/constants/mobileApp.js).
 export default function UpdateGate({ children }) {
   const [state, setState] = useState({ updateAvailable: false, required: false, version: null, latest: null, downloadUrl: null });
 
