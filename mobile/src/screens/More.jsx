@@ -11,6 +11,7 @@ import { useAppState } from '../lib/appState';
 import { dashboardUrl } from '../lib/config';
 import { getAppVersion, isNative, openExternal } from '../lib/native';
 import { useUpdate } from '../components/UpdateGate';
+import { BUNDLE_VERSION } from '../lib/liveUpdate';
 import { PageHeader, Spinner } from '../components/ui';
 
 // Everything else stays on the website; these open it in the browser.
@@ -119,7 +120,7 @@ export default function More() {
         </section>
 
         <p className="pb-4 text-center text-xs text-gray-400">
-          Signed in as {user?.email}<br />NG Placements {version ? `v${version}` : ''}
+          Signed in as {user?.email}<br />NG Placements {version ? `v${version}` : ''}{BUNDLE_VERSION.includes('-live.') ? ` · update ${BUNDLE_VERSION.split('-live.')[1]}` : ''}
         </p>
       </div>
     </div>

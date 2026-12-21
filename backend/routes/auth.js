@@ -5,6 +5,7 @@ const { body, validationResult } = require('express-validator');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const MOBILE_APP = require('../constants/mobileApp');
+const { getLiveUpdate } = require('../services/liveUpdateService');
 const { auth } = require('../middleware/auth');
 const passport = require('../config/passport');
 const { createTokenEntry, consumeTokenEntry } = require('../utils/tokenStore');
@@ -272,13 +273,15 @@ router._setGoogleTokenVerifierForTests = (verifier) => {
  *       200:
  *         description: App configuration
  */
-router.get('/mobile/config', (req, res) => {
+router.get('/mobile/config', async (req, res) => {
   res.json({
     googleClientId: process.env.GOOGLE_CLIENT_ID || null,
     dashboardUrl: getFrontendBase(),
     latestVersion: MOBILE_APP.LATEST_VERSION,
     minVersion: MOBILE_APP.MIN_VERSION,
-    downloadUrl: MOBILE_APP.DOWNLOAD_URL
+    downloadUrl: MOBILE_APP.DOWNLOAD_URL,
+    // Newest screens for installed apps, without a new APK (null when there is none or GitHub is unreachable).
+    liveUpdate: await getLiveUpdate().catch(() => null)
   });
 });
 
