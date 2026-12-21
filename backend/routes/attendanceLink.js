@@ -2,7 +2,8 @@
  * Attendance app link: when someone signs in to the NavGurukul attendance app (a separate Firebase
  * project), the app calls POST /api/attendance/link with that person's Firebase ID token. This route
  * checks the token, finds that one email here, and saves their name, school and campus in the
- * attendance app's Firestore (users/{email}). It only reads this database: nothing here is changed.
+ * attendance app's Firestore (users/{email}), with Ghar's attendance rate. If that student's Ghar data is over a
+ * day old it is first refreshed from Ghar (the same sync a dashboard login runs), waiting at most 10 seconds.
  *
  * Off until credentials are configured (the route then answers 503 and the rest of the backend is untouched):
  *   ATTENDANCE_FIREBASE_SERVICE_ACCOUNT       service-account JSON of the attendance Firebase project, raw or base64
@@ -18,6 +19,7 @@ const express = require('express');
 const fs = require('fs');
 const User = require('../models/User');
 const Campus = require('../models/Campus');
+const gharApi = require('../services/gharApiService');
 
 const router = express.Router();
 const APP_NAME = 'attendance-link';
@@ -57,6 +59,26 @@ const centreId = (campus) => {
 const activeStatuses = () => (process.env.ATTENDANCE_ACTIVE_STATUSES || 'Active,Intern (In Campus)')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
+const gharSyncedAt = (user) => {
+  const g = user?.studentProfile?.externalData?.ghar || {};
+  const d = g.attendancePercentage?.lastUpdated || g.lastSyncedAt;
+  return d ? new Date(d) : null;
+};
+
+/** Refreshes [user] from Ghar when its data is over a day old: waits at most [ms], then goes on with what is here. */
+const freshFromGhar = async (user, ms = 10_000) => {
+  if (user?.role !== 'student') return false;
+  const at = gharSyncedAt(user);
+  if (at && Date.now() - at.getTime() < 24 * 3600_000) return false;
+  let timer;
+  const done = await Promise.race([
+    gharApi.syncStudentData(user.email).then(() => true, () => false),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(false), ms); }),
+  ]);
+  clearTimeout(timer);
+  return done;
+};
+
 const day = (d) => (d instanceof Date && !isNaN(d) ? d.toISOString().slice(0, 10) : '');
 
 /** What the attendance app should know about [user], or null if they don't belong in it. */
@@ -72,9 +94,13 @@ const profileFor = (user, campus = user?.campus) => {
   const p = user.resolvedProfile || {};
   const name2 = `${p.firstName || ''} ${p.lastName || ''}`.trim() || name;
   const status = String(p.currentStatus || 'Active').toLowerCase();
+  const rate = Number(p.attendancePercentage);
   return {
     centre, centreName: campus.name, name: name2, school: p.currentSchool || '', role: 'STUDENT',
     active: user.isActive !== false && activeStatuses().includes(status), counted: true, joined: day(p.joiningDate),
+    // Ghar's attendance rate, as the dashboard last synced it.
+    gharAttendance: Number.isFinite(rate) && p.attendancePercentage != null ? rate : null,
+    gharAttendanceAt: day(gharSyncedAt(user)),
   };
 };
 
@@ -91,6 +117,7 @@ const save = async (db, admin, email, p) => {
 
   const now = admin.firestore.FieldValue.serverTimestamp();
   const fields = { name: p.name, school: p.school || old?.school || '', centre: p.centre, active: p.active };
+  if (p.role === 'STUDENT') Object.assign(fields, { gharAttendance: p.gharAttendance ?? null, gharAttendanceAt: p.gharAttendanceAt || '' });
   if (p.role === 'MANAGER') fields.role = 'MANAGER';
   const changed = !old || Object.entries(fields).some(([k, v]) => old[k] !== v);
   if (!changed) return 'unchanged';
@@ -140,7 +167,8 @@ router.post('/link', async (req, res) => {
   }
 
   try {
-    const user = await User.findOne({ email }).populate('campus', 'name code isActive');
+    let user = await User.findOne({ email }).populate('campus', 'name code isActive');
+    if (await freshFromGhar(user)) user = await User.findOne({ email }).populate('campus', 'name code isActive');
     // No campus link, but Ghar gave a campus name: find the campus by that name (as the Ghar sync does).
     let campus = user?.campus;
     if (user && !campus) {
@@ -152,12 +180,12 @@ router.post('/link', async (req, res) => {
     if (!p) return res.status(404).json({ message: 'Not found in the placement dashboard.' });
     const admin = require('firebase-admin');
     const result = await save(app.firestore(), admin, email, p);
-    res.json({ result, centre: p.centre, school: p.school, active: p.active, role: p.role });
+    res.json({ result, centre: p.centre, school: p.school, active: p.active, role: p.role, gharAttendance: p.gharAttendance ?? null });
   } catch (error) {
     console.error('Attendance link error:', error.message);
     res.status(500).json({ message: 'Server error' });
   }
 });
 
-router._internals = { profileFor, centreId, save };
+router._internals = { profileFor, centreId, save, freshFromGhar };
 module.exports = router;
