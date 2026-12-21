@@ -57,6 +57,13 @@ const interestRequestSchema = new mongoose.Schema({
     publicId: String,
     uploadedAt: Date
   },
+  // Answers to the job's custom requirements (same shape as Application.customResponses).
+  // Copied to the application, so an approved interest carries them like a direct application.
+  customResponses: [{
+    requirement: String,
+    response: Boolean,
+    isMandatory: Boolean
+  }],
   // Request status. 'withdrawn' = the student withdrew before the PoC decided.
   status: {
     type: String,

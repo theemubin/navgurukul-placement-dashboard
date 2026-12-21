@@ -10,6 +10,7 @@ import JobsKanban from './JobsKanban';
 import ApplicantTriageModal from './ApplicantTriageModal';
 import { formatDisplayDate, formatDisplayTime } from '../../utils/dateFormat';
 import { CANCELLED_STATUS, canChooseJobStatus, promptCancelReason } from '../../utils/jobStatus';
+import { jobStageToApplicationStatus } from '../../utils/applicationStatusOptions';
 
 const CoordinatorJobs = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -116,7 +117,8 @@ const CoordinatorJobs = () => {
   const fetchApplicantsForJob = async (jobId) => {
     setModalApplicantsLoading(true);
     try {
-      const res = await applicationAPI.getApplications({
+      // All pages: a job can have more than 100 applicants in triage
+      const res = await applicationAPI.getAllApplications({
         job: jobId,
         status: 'applied,application_stage,hr_shortlisting,interviewing,in_progress,shortlisted',
         summary: 'triage',
@@ -296,8 +298,16 @@ const CoordinatorJobs = () => {
       const requiresNote = (status) => ['selected', 'rejected'].includes(status);
       const getResolvedNote = (app, fallback) => (app.comment || fallback || '').trim();
 
+      // Promoted applicants get the application status matching the job's (new) stage;
+      // a job moving to Filled means they were selected.
+      const promoteStatus = jobStageToApplicationStatus(modalNewStatus || modalJob.status);
       if (grouped.promote.length > 0) {
-        const targetStatus = modalNewStatus || modalJob.status;
+        if (!promoteStatus) {
+          toast.error(`Applicants can't be promoted while the job is in "${modalNewStatus || modalJob.status}". Move the job to Application Stage, HR Shortlisting, Interviewing or Filled.`);
+          setApplyingModalChanges(false);
+          return;
+        }
+        const targetStatus = promoteStatus;
         if (requiresNote(targetStatus)) {
           const missingNote = grouped.promote.find(a => !getResolvedNote(a, metadata?.promoteComment || ''));
           if (missingNote) {
@@ -323,7 +333,7 @@ const CoordinatorJobs = () => {
         const payload = {
           applicationIds: grouped.promote.map(a => a._id),
           action: 'set_status',
-          status: modalNewStatus || modalJob.status, // Use job's current status if not advancing
+          status: promoteStatus, // from the job's new stage, or its current one if not advancing
           perApplicationFeedbacks: grouped.promote.reduce((acc, a) => {
             const note = getResolvedNote(a, promoteComment);
             if (note) acc[a._id] = note;

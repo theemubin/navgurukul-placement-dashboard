@@ -27,6 +27,7 @@ import toast from 'react-hot-toast';
 
 import { formatDisplayDate } from '../../utils/dateFormat';
 import { CANCELLED_STATUS, NO_APPLICATIONS_STATUS, canChooseJobStatus, promptCancelReason } from '../../utils/jobStatus';
+import { jobStageToApplicationStatus } from '../../utils/applicationStatusOptions';
 // Color configuration for stages
 const STAGE_COLORS = {
   gray: { bg: 'bg-gray-100 border-gray-300', header: 'bg-gray-500' },
@@ -591,7 +592,8 @@ const JobsKanban = ({ onExportJob, onSendMessage }) => {
   const fetchApplicantsForJob = async (jobId) => {
     setModalApplicantsLoading(true);
     try {
-      const res = await applicationAPI.getApplications({
+      // All pages: a job can have more than 100 applicants in triage
+      const res = await applicationAPI.getAllApplications({
         job: jobId,
         status: 'applied,application_stage,hr_shortlisting,interviewing,in_progress,shortlisted',
         summary: 'triage',
@@ -620,12 +622,29 @@ const JobsKanban = ({ onExportJob, onSendMessage }) => {
         hold: triageApplicants.filter(a => a.bucket === 'hold' && a.comment.trim())
       };
 
+      // Promoted applicants get the application status matching the job's (new) stage;
+      // a job moving to Filled means they were selected.
+      const promoteStatus = jobStageToApplicationStatus(modalNewStatus || modalJob.status);
+      if (grouped.promote.length > 0 && !promoteStatus) {
+        toast.error(`Applicants can't be promoted while the job is in "${modalNewStatus || modalJob.status}". Move the job to Application Stage, HR Shortlisting, Interviewing or Filled.`);
+        return;
+      }
+      const missingNote = (status, apps) => ['selected', 'rejected'].includes(status) && apps.some(a => !(a.comment || '').trim());
+      if (grouped.promote.length > 0 && missingNote(promoteStatus, grouped.promote)) {
+        toast.error('A coordinator note is required for every selected application.');
+        return;
+      }
+      if (missingNote('rejected', grouped.exit)) {
+        toast.error('A coordinator note is required for every rejected application.');
+        return;
+      }
+
       // 1. Handle Promoted
       if (grouped.promote.length > 0) {
         const payload = {
           applicationIds: grouped.promote.map(a => a._id),
           action: 'set_status',
-          status: modalNewStatus || modalJob.status,
+          status: promoteStatus,
           perApplicationFeedbacks: grouped.promote.reduce((acc, a) => {
             if (a.comment) acc[a._id] = a.comment;
             return acc;

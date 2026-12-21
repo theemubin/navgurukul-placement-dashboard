@@ -20,7 +20,8 @@ const AIService = require('../services/aiService');
 const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
 const { formatDisplayDate } = require('../utils/dateFormat');
 const InterestRequest = require('../models/InterestRequest');
-const { resolveStudentResume, isReusableApplication, notifyPocsOfWithdrawal, describeApplicationStatus } = require('../services/interestRequestService');
+const { normalizeApplicationStatus, invalidStatusMessage, STATUSES_REQUIRING_NOTE } = require('../constants/applicationStatuses');
+const { resolveStudentResume, isReusableApplication, notifyPocsOfWithdrawal, describeApplicationStatus, syncInterestRequestWithApplication, withdrawInterestRequestForApplication, getJobCoordinatorIds } = require('../services/interestRequestService');
 
 const TERMINAL_APPLICATION_STATUSES = ['selected', 'rejected', 'withdrawn', 'offered', 'filled'];
 const PLACEMENT_OUTCOME_STATUSES = ['selected', 'offered', 'filled'];
@@ -56,7 +57,8 @@ const STUDENT_STATUS_FILTER_VARIANTS = {
   InActive: ['In active', 'Inactive']
 };
 
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const { escapeRegex } = require('../utils/escapeRegex');
+const { toStudentApplicationView } = require('../utils/applicationStatus');
 
 const getStudentStatusFilterValue = (status) => {
   if (typeof status !== 'string' || !status.trim() || status === 'all') return null;
@@ -185,6 +187,7 @@ router.get('/', auth, async (req, res) => {
   try {
     const { job, status, student, page = 1, limit = 20, myLeads, summary, search, daysBucket } = req.query;
     let query = {};
+    let excludedInterestedByDefault = false;
 
     // Debug: log incoming filter params in development to help troubleshoot 304/cache/status issues
     if (process.env.NODE_ENV === 'development') {
@@ -216,12 +219,13 @@ router.get('/', auth, async (req, res) => {
       // By default, exclude 'interested' status applications for coordinators and managers (unless a specific job is queried)
       if ((req.user.role === 'coordinator' || req.user.role === 'manager') && !job) {
         query.status = { $ne: 'interested' };
+        excludedInterestedByDefault = true;
       }
     }
 
     if (search && search.trim()) {
       const searchTerm = search.trim();
-      const searchRegex = new RegExp(searchTerm, 'i');
+      const searchRegex = new RegExp(escapeRegex(searchTerm), 'i');
 
       const [matchedStudents, matchedJobs] = await Promise.all([
         User.find({
@@ -274,26 +278,27 @@ router.get('/', auth, async (req, res) => {
       }
     }
 
-    // Campus POC can only see applications from their allowed campus students (primary and managed)
+    // Campus POC can only see applications from their allowed campus students (primary and managed).
+    // A ?student= filter is kept and narrowed to those students (a student outside their campuses → empty list).
     if (req.user.role === 'campus_poc') {
-      const allowedCampuses = [];
-      if (req.user.campus) allowedCampuses.push(req.user.campus.toString());
-      if (req.user.managedCampuses && req.user.managedCampuses.length > 0) {
-        req.user.managedCampuses.forEach(c => {
-          const cid = c.toString();
-          if (!allowedCampuses.includes(cid)) allowedCampuses.push(cid);
-        });
+      const campusStudentFilter = { role: 'student', campus: { $in: getCampusPocCampusIds(req.user) } };
+      if (student) {
+        if (typeof student !== 'string' || !mongoose.Types.ObjectId.isValid(student)) {
+          return res.json({ applications: [], pagination: { current: parseInt(page), pages: 0, total: 0 } });
+        }
+        campusStudentFilter._id = student;
       }
-      const campusStudents = await User.find({
-        role: 'student',
-        campus: { $in: allowedCampuses }
-      }).select('_id');
+      const campusStudents = await User.find(campusStudentFilter).select('_id');
       query.student = { $in: campusStudents.map(s => s._id) };
     }
 
+    // Students never get staff-only fields (intervention notes, changedBy, PoC recommendation).
+    const viewFor = (applications) => (req.user.role === 'student' ? applications.map(toStudentApplicationView) : applications);
+
     if (summary === 'counts') {
+      // aggregate() does not cast like find(): without this, ?job= / ?student= ids never match.
       const countsByStatus = await Application.aggregate([
-        { $match: query },
+        { $match: Application.find().cast(Application, { ...query }) },
         {
           $group: {
             _id: '$status',
@@ -309,7 +314,15 @@ router.get('/', auth, async (req, res) => {
 
       const total = Object.values(statusMap).reduce((sum, value) => sum + value, 0);
 
+      // byStatus holds the raw status counts (the same values the list filters on). 'interested' is
+      // left out of the default list for staff, so its count comes from a separate query.
+      const byStatus = { ...statusMap };
+      if (excludedInterestedByDefault) {
+        byStatus.interested = await Application.countDocuments({ ...query, status: 'interested' });
+      }
+
       return res.json({
+        byStatus,
         counts: {
           total,
           applied: statusMap.applied || 0,
@@ -341,7 +354,7 @@ router.get('/', auth, async (req, res) => {
       ]);
 
       return res.json({
-        applications,
+        applications: viewFor(applications),
         pagination: {
           current: parseInt(page),
           pages: Math.ceil(total / limit),
@@ -353,8 +366,9 @@ router.get('/', auth, async (req, res) => {
     if (summary === 'lite') {
       const [applications, total] = await Promise.all([
         Application.find(query)
-          .select('student job status applicationType feedback statusComment statusHistory currentRound roundResults createdAt updatedAt')
-          .populate('student', 'firstName lastName email studentProfile.currentSchool studentProfile.currentModule studentProfile.resume')
+          .select('student job status applicationType feedback statusComment statusHistory currentRound roundResults resume resumeSnapshot createdAt updatedAt')
+          // role + the Ghar values let the resolvedProfile virtual (Ghar first) fill school / module.
+          .populate('student', 'firstName lastName email role studentProfile.currentSchool studentProfile.currentModule studentProfile.resume studentProfile.resumeLink studentProfile.externalData.ghar.currentSchool studentProfile.externalData.ghar.currentModule')
           .populate('job', 'title company.name jobType status interviewRounds')
           .skip((page - 1) * limit)
           .limit(parseInt(limit))
@@ -363,7 +377,7 @@ router.get('/', auth, async (req, res) => {
       ]);
 
       return res.json({
-        applications,
+        applications: viewFor(applications),
         pagination: {
           current: parseInt(page),
           pages: Math.ceil(total / limit),
@@ -389,7 +403,7 @@ router.get('/', auth, async (req, res) => {
     ]);
 
     res.json({
-      applications,
+      applications: viewFor(applications),
       pagination: {
         current: parseInt(page),
         pages: Math.ceil(total / limit),
@@ -554,7 +568,7 @@ router.get('/:id', auth, async (req, res) => {
     const application = await Application.findById(req.params.id)
       .populate({
         path: 'student',
-        select: 'firstName lastName email studentProfile campus',
+        select: 'firstName lastName email role phone gender studentProfile campus',
         populate: [
           { path: 'campus', select: 'name' },
           { path: 'studentProfile.skills.skill' }
@@ -569,9 +583,20 @@ router.get('/:id', auth, async (req, res) => {
       return res.status(404).json({ message: 'Application not found' });
     }
 
-    // Students can only view their own applications
-    if (req.user.role === 'student' && application.student._id.toString() !== req.userId.toString()) {
-      return res.status(403).json({ message: 'Access denied' });
+    // Students can only view their own applications, without staff-only fields
+    if (req.user.role === 'student') {
+      if (application.student?._id?.toString() !== req.userId.toString()) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
+      return res.json(toStudentApplicationView(application));
+    }
+
+    // Campus PoCs only see applications of students on their own / managed campuses
+    if (req.user.role === 'campus_poc') {
+      const studentCampus = application.student?.campus?._id || application.student?.campus;
+      if (!studentCampus || !getCampusPocCampusIds(req.user).includes(studentCampus.toString())) {
+        return res.status(403).json({ message: 'Access denied' });
+      }
     }
 
     res.json(application);
@@ -726,10 +751,10 @@ router.post('/', auth, authorize('student'), [
     await invalidateCache(['cache:analytics:*']);
     await syncJobAnnouncementsSafely(req.userId, { jobIds: [jobId] });
 
-    // Notify coordinators
-    const coordinators = await User.find({ role: 'coordinator', isActive: true });
-    const notifications = coordinators.map(coordinator => ({
-      recipient: coordinator._id,
+    // Notify the job's coordinator (all active coordinators when none is assigned), as interest approval does
+    const coordinatorIds = await getJobCoordinatorIds(job);
+    const notifications = coordinatorIds.map(recipient => ({
+      recipient,
       type: 'application_update',
       title: 'New Application',
       message: `${student.firstName} ${student.lastName} has applied for ${job.title} at ${job.company.name}`,
@@ -781,9 +806,17 @@ router.post('/', auth, authorize('student'), [
 // Update application status (Coordinators only)
 router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req, res) => {
   try {
-    const { status, feedback, comment } = req.body;
+    const { status: requestedStatus, feedback, comment } = req.body;
+    if (requestedStatus === undefined || requestedStatus === null || String(requestedStatus).trim() === '') {
+      return res.status(400).json({ message: 'status is required.' });
+    }
+    // 'filled' (a job stage) is stored as 'selected'; job-only stages are refused.
+    const status = normalizeApplicationStatus(requestedStatus);
+    if (!status) {
+      return res.status(400).json({ message: invalidStatusMessage(requestedStatus) });
+    }
     const note = (comment ?? feedback ?? '').toString().trim();
-    const requiresNote = ['selected', 'rejected'].includes(status);
+    const requiresNote = STATUSES_REQUIRING_NOTE.includes(status);
 
     if (requiresNote && !note) {
       return res.status(400).json({ message: 'Coordinator note is required for selected and rejected status changes.' });
@@ -801,6 +834,7 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
 
     // Record previous status and push to history
     const prevStatus = application.status;
+    const statusChanged = prevStatus !== status;
     application.status = status;
     if (note) {
       application.statusComment = note;
@@ -809,14 +843,21 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
       application.feedback = feedback;
       application.feedbackBy = req.userId;
     }
+    // A rejection with a reason no longer needs one (see GET /applications/missing-reasons).
+    if (status === 'rejected' && note && application.needsRejectionReason) {
+      application.needsRejectionReason = undefined;
+    }
 
-    application.statusHistory = application.statusHistory || [];
-    application.statusHistory.push({ status, changedAt: new Date(), changedBy: req.userId, comment: note });
+    if (statusChanged || note) {
+      application.statusHistory = application.statusHistory || [];
+      application.statusHistory.push({ status, changedAt: new Date(), changedBy: req.userId, comment: note });
+    }
 
     // Persist the change before any side effects (placement count, notifications, Discord).
     // This save was dropped in an earlier refactor, so status changes from the coordinator's
     // Applications page were reported as saved but never stored.
     await application.save();
+    await syncInterestRequestWithApplication(application, req.userId, note);
 
     // Update placement count if selected or filled
     if (status === 'selected' || status === 'filled') {
@@ -892,15 +933,27 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
         const jobTitle = application.job?.title || 'Job';
         const companyName = application.job?.company?.name || 'Company';
 
-        // Notify student
-        await Notification.create({
-          recipient: studentId,
-          type: status === 'selected' ? 'placement_confirmed' : 'application_update',
-          title: 'Application Status Update',
-          message: `Your application for ${jobTitle} at ${companyName} has been ${status}`,
-          link: `/applications/${application._id}`,
-          relatedEntity: { type: 'application', id: application._id }
-        });
+        // Notify student: the status message only for a real change (a repeat of the same
+        // status, e.g. a retry or a note added later, must not say "has been X" again).
+        if (statusChanged) {
+          await Notification.create({
+            recipient: studentId,
+            type: status === 'selected' ? 'placement_confirmed' : 'application_update',
+            title: 'Application Status Update',
+            message: `Your application for ${jobTitle} at ${companyName} has been ${status}`,
+            link: `/applications/${application._id}`,
+            relatedEntity: { type: 'application', id: application._id }
+          });
+        } else if (feedback) {
+          await Notification.create({
+            recipient: studentId,
+            type: 'application_update',
+            title: 'New Feedback on Your Application',
+            message: `New feedback has been added to your application for ${jobTitle} at ${companyName}`,
+            link: `/applications/${application._id}`,
+            relatedEntity: { type: 'application', id: application._id }
+          });
+        }
       } catch (notifErr) {
         console.error('Failed to send in-app notification for status update:', notifErr.message || notifErr);
       }
@@ -908,7 +961,7 @@ router.put('/:id/status', auth, authorize('coordinator', 'manager'), async (req,
 
     // Send only for an actual transition; retries of the same API call must not
     // create duplicate Discord notifications.
-    if (prevStatus !== status) {
+    if (statusChanged) {
       try {
         await discordService.sendApplicationUpdate(application, application.job, application.student, req.user);
       } catch (discordErr) {
@@ -1143,19 +1196,15 @@ router.put('/:id/withdraw', auth, authorize('student'), async (req, res) => {
       return res.status(400).json({ message: 'Cannot withdraw this application' });
     }
 
-    const wasPendingInterest = application.applicationType === 'interest' && application.status === 'interested';
     const now = new Date();
     application.status = 'withdrawn';
     application.statusHistory.push({ status: 'withdrawn', changedAt: now, changedBy: req.userId, comment: 'Withdrawn by student' });
     await application.save();
 
-    // Withdrawing a pending interest also withdraws the request, so the PoC cannot approve it afterwards
-    if (wasPendingInterest) {
-      const request = await InterestRequest.findOneAndUpdate(
-        { student: req.userId, job: application.job, status: 'pending' },
-        { $set: { status: 'withdrawn', withdrawnAt: now } },
-        { new: true }
-      );
+    // Withdraw the interest request behind it too: a pending one so the PoC cannot approve it afterwards,
+    // an approved one so the student can show interest again (as re-applying after a withdrawal is allowed)
+    {
+      const request = await withdrawInterestRequestForApplication(application, now);
       if (request) {
         try {
           const [student, job] = await Promise.all([
@@ -1829,7 +1878,7 @@ router.get('/analytics/stagnant-students', auth, authorize('coordinator', 'campu
       if (studentStatus) conditions.push(buildStudentStatusCondition(studentStatus));
 
       if (school) {
-        studentFilter['studentProfile.currentSchool'] = new RegExp(school, 'i');
+        studentFilter['studentProfile.currentSchool'] = new RegExp(escapeRegex(school), 'i');
       }
 
       if (search) {

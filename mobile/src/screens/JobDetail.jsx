@@ -136,6 +136,28 @@ export default function JobDetail() {
   }
 
   const closeSheet = () => { if (!sending) setSheet(null); };
+  const customResponses = () => custom.map((r, i) => ({ requirement: r.requirement, response: !!answers[i], isMandatory: !!r.isMandatory }));
+
+  // The job's yes/no requirements: confirmed in both the apply and the show-interest forms
+  const customRequirementsBlock = custom.length > 0 && (
+    <div className="mb-4">
+      <p className="mb-2 text-sm font-bold">Please confirm</p>
+      <div className="space-y-2">
+        {custom.map((r, i) => (
+          <label key={i} className="flex items-start gap-3 rounded-2xl bg-gray-50 p-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-primary-600"
+              checked={!!answers[i]}
+              onChange={(e) => setAnswers((s) => ({ ...s, [i]: e.target.checked }))}
+            />
+            <span>{r.requirement}{r.isMandatory && <span className="ml-1 text-red-500">*</span>}</span>
+          </label>
+        ))}
+      </div>
+      {custom.some((r) => r.isMandatory) && <p className="mt-1.5 text-xs text-gray-500">* You must tick these to continue.</p>}
+    </div>
+  );
 
   const submitApplication = async () => {
     setSending(true);
@@ -143,7 +165,7 @@ export default function JobDetail() {
       await api.post('/applications', {
         jobId: id,
         coverLetter: coverLetter.trim(),
-        customResponses: custom.map((r, i) => ({ requirement: r.requirement, response: !!answers[i], isMandatory: !!r.isMandatory })),
+        customResponses: customResponses(),
         type: 'regular',
         resume
       });
@@ -170,7 +192,8 @@ export default function JobDetail() {
         reason: reason.trim(),
         acknowledgedGaps: gaps,
         improvementPlan: plan.trim(),
-        resume
+        resume,
+        customResponses: customResponses()
       });
       setSheet(null);
       setReason('');
@@ -179,7 +202,15 @@ export default function JobDetail() {
       match.reload({ silent: true });
       apps.reload({ silent: true });
     } catch (e) {
-      showToast({ tone: 'error', title: 'Could not send', message: e.message });
+      if (e.status === 409) {
+        // Another tap or device already sent it
+        setSheet(null);
+        showToast({ title: 'Interest already sent', message: e.message });
+        match.reload({ silent: true });
+        apps.reload({ silent: true });
+      } else {
+        showToast({ tone: 'error', title: 'Could not send', message: e.message });
+      }
     } finally {
       setSending(false);
     }
@@ -367,25 +398,7 @@ export default function JobDetail() {
 
       <Sheet open={sheet === 'apply'} onClose={closeSheet} title="Apply for this job">
         <p className="-mt-2 mb-4 text-sm text-gray-500">{j?.title} · {j?.company?.name}</p>
-        {custom.length > 0 && (
-          <div className="mb-4">
-            <p className="mb-2 text-sm font-bold">Please confirm</p>
-            <div className="space-y-2">
-              {custom.map((r, i) => (
-                <label key={i} className="flex items-start gap-3 rounded-2xl bg-gray-50 p-3 text-sm">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 h-4 w-4 accent-primary-600"
-                    checked={!!answers[i]}
-                    onChange={(e) => setAnswers((s) => ({ ...s, [i]: e.target.checked }))}
-                  />
-                  <span>{r.requirement}{r.isMandatory && <span className="ml-1 text-red-500">*</span>}</span>
-                </label>
-              ))}
-            </div>
-            {custom.some((r) => r.isMandatory) && <p className="mt-1.5 text-xs text-gray-500">* You must tick these to apply.</p>}
-          </div>
-        )}
+        {customRequirementsBlock}
         <p className="mb-2 text-sm font-bold">Resume to send</p>
         <ResumePicker resumes={resumes} value={resume} onChange={setResume} onGoToProfile={() => setSheet(null)} />
         <label className="mt-4 block">
@@ -423,12 +436,13 @@ export default function JobDetail() {
           <span className="mb-1 block text-sm font-bold">How will you close the gaps? <span className="font-normal text-gray-400">(optional)</span></span>
           <textarea className="input min-h-[80px]" placeholder="For example: finishing the React module this week" value={plan} onChange={(e) => setPlan(e.target.value)} />
         </label>
+        <div className="mt-4">{customRequirementsBlock}</div>
         <p className="mb-2 mt-4 text-sm font-bold">Resume to send</p>
         <ResumePicker resumes={resumes} value={resume} onChange={setResume} onGoToProfile={() => setSheet(null)} />
         <button
           type="button"
           className="btn-primary mt-4 w-full bg-orange-500 py-3.5 active:bg-orange-600"
-          disabled={sending || !resume || reason.trim().length < MIN_REASON}
+          disabled={sending || !resume || reason.trim().length < MIN_REASON || missingMandatory}
           onClick={submitInterest}
         >
           {sending ? <Spinner className="text-white" /> : <Heart className="h-4 w-4" />} Send interest request
