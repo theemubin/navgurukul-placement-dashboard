@@ -116,6 +116,12 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
   r = await link('tok-poc');
   const poc = docs.get('users/poc@navgurukul.org');
   check('POC is a manager, not counted', poc?.role === 'MANAGER' && poc.counted === false && poc.centre === 'dharamashala');
+  // Once a manager, the dashboard never moves them: a POC's campus here may be wrong or one of several.
+  docs.set('users/poc@navgurukul.org', { ...docs.get('users/poc@navgurukul.org'), centre: 'dharamshala' });
+  r = await link('tok-poc');
+  const kept = docs.get('users/poc@navgurukul.org');
+  check('a manager keeps their own centre', kept.centre === 'dharamshala' && kept.role === 'MANAGER', JSON.stringify(kept));
+  check('no moved note for them', !docs.has('centres/dharamshala/moved/poc@navgurukul.org') && !docs.has('centres/dharamashala/moved/poc@navgurukul.org'));
   r = await link('tok-gone');
   check('a dropout who was never added is not added', r.body.result === 'not-added' && !docs.has('users/gone@navgurukul.org'));
   docs.set('users/gone@navgurukul.org', { name: 'Ravi P', school: 'Business', centre: 'pune', active: true, role: 'STUDENT' });
