@@ -9,7 +9,7 @@
  *   ATTENDANCE_FIREBASE_SERVICE_ACCOUNT       service-account JSON of the attendance Firebase project, raw or base64
  *   ATTENDANCE_FIREBASE_SERVICE_ACCOUNT_PATH  or a path to that file (e.g. a Render Secret File)
  * Optional:
- *   ATTENDANCE_CENTRE_MAP   campus code=centre id pairs, comma-separated, e.g. "DHARAMSHALA=dharamashala".
+ *   ATTENDANCE_CENTRE_MAP   campus code=centre id pairs, comma-separated, e.g. "DHARAMSHALA=dharamshala".
  *                           Without an entry the centre id is the campus code in lower case.
  *   ATTENDANCE_ACTIVE_STATUSES  statuses counted as at the campus (default: Active,Intern (In Campus))
  *
