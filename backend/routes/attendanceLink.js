@@ -81,6 +81,26 @@ const freshFromGhar = async (user, ms = 10_000) => {
 
 const day = (d) => (d instanceof Date && !isNaN(d) ? d.toISOString().slice(0, 10) : '');
 
+const USER_CAMPUS = [
+  { path: 'campus', select: 'name code isActive' },
+  { path: 'managedCampuses', select: 'name code' },
+];
+
+/**
+ * The campus [user] belongs to: their own campus, or the first of the campuses they manage, by name.
+ * The Staff screen and the POC's own screen only ever set managedCampuses, so a Campus POC assigned there
+ * has no campus and would otherwise get no centre. Sorted by name on purpose: save() writes a "moved" note
+ * whenever the chosen centre changes, so taking the array in the order it was saved would move a manager to
+ * another centre every time it is re-saved.
+ */
+const campusOf = (user) => {
+  if (!user) return null;
+  if (user.campus) return user.campus;
+  const managed = (user.managedCampuses || []).filter((c) => c && c.code);
+  if (!managed.length) return null;
+  return [...managed].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))[0];
+};
+
 /** What the attendance app should know about [user], or null if they don't belong in it. */
 const profileFor = (user, campus = user?.campus) => {
   if (!user || !campus) return null;
@@ -167,10 +187,10 @@ router.post('/link', async (req, res) => {
   }
 
   try {
-    let user = await User.findOne({ email }).populate('campus', 'name code isActive');
-    if (await freshFromGhar(user)) user = await User.findOne({ email }).populate('campus', 'name code isActive');
+    let user = await User.findOne({ email }).populate(USER_CAMPUS);
+    if (await freshFromGhar(user)) user = await User.findOne({ email }).populate(USER_CAMPUS);
     // No campus link, but Ghar gave a campus name: find the campus by that name (as the Ghar sync does).
-    let campus = user?.campus;
+    let campus = campusOf(user);
     if (user && !campus) {
       const name = String(user.resolvedProfile?.campus || '').trim();
       if (name) campus = await Campus.findOne({ name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
