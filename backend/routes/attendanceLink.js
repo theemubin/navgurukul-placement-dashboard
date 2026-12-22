@@ -14,6 +14,9 @@
  *   ATTENDANCE_ACTIVE_STATUSES  statuses counted as at the campus (default: Active,Intern (In Campus))
  *
  * Kept apart from FIREBASE_SERVICE_ACCOUNT, which is this dashboard's own project for phone push.
+ *
+ * POST /api/attendance/push: a centre manager's phone sends one day of marks here, and this forwards it to Ghar
+ * with NAVGURUKUL_API_TOKEN (gharApiService.attendanceURL), so no phone holds Ghar's token.
  */
 const express = require('express');
 const fs = require('fs');
@@ -176,23 +179,31 @@ const save = async (db, admin, email, p) => {
  *       404: { description: This email is not a student or campus POC with a campus here }
  *       503: { description: Attendance link not configured }
  */
-router.post('/link', async (req, res) => {
-  const app = firebase();
-  if (!app) return res.status(503).json({ message: 'Attendance link is not set up.' });
-
+/** The signed-in attendance-app email from the request's Firebase ID token, or sends 401 and gives null. */
+const signedIn = async (app, req, res) => {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!token) return res.status(401).json({ message: 'Sign in first.' });
-  let email;
+  if (!token) { res.status(401).json({ message: 'Sign in first.' }); return null; }
   try {
     const claims = await app.auth().verifyIdToken(token);
     // TEMPORARY: the attendance app's test accounts (email and password, made only in its Firebase console with
     // sign-up turned off) count as checked. Remove with the app's test sign-in.
     const testAccount = claims.firebase?.sign_in_provider === 'password';
-    if (!claims.email || (claims.email_verified !== true && !testAccount)) return res.status(401).json({ message: 'That account has no verified email.' });
-    email = claims.email.trim().toLowerCase();
+    if (!claims.email || (claims.email_verified !== true && !testAccount)) {
+      res.status(401).json({ message: 'That account has no verified email.' });
+      return null;
+    }
+    return claims.email.trim().toLowerCase();
   } catch (error) {
-    return res.status(401).json({ message: 'Sign-in could not be checked.' });
+    res.status(401).json({ message: 'Sign-in could not be checked.' });
+    return null;
   }
+};
+
+router.post('/link', async (req, res) => {
+  const app = firebase();
+  if (!app) return res.status(503).json({ message: 'Attendance link is not set up.' });
+  const email = await signedIn(app, req, res);
+  if (!email) return;
 
   try {
     let user = await User.findOne({ email }).populate(USER_CAMPUS);
@@ -212,6 +223,58 @@ router.post('/link', async (req, res) => {
   } catch (error) {
     console.error('Attendance link error:', error.message);
     res.status(500).json({ message: 'Server error' });
+  }
+});
+
+/**
+ * @swagger
+ * /api/attendance/push:
+ *   post:
+ *     summary: Send one day of the attendance app's marks to Ghar
+ *     tags: [Attendance]
+ *     description: Bearer token is a Firebase ID token of a manager of the day's centre. The body is the app's
+ *       "navgurukul.attendance.day/1" JSON; it goes to Ghar as it is, with NAVGURUKUL_API_TOKEN.
+ *     responses:
+ *       200: { description: "Sent: { result: 'sent' }" }
+ *       400: { description: Not a day from the attendance app }
+ *       401: { description: Missing or invalid token }
+ *       403: { description: Not a manager of that centre }
+ *       502: { description: Ghar did not take it }
+ *       503: { description: Not set up (no Firebase credentials, no Ghar address or no token) }
+ */
+router.post('/push', async (req, res) => {
+  const app = firebase();
+  if (!app) return res.status(503).json({ message: 'Attendance link is not set up.' });
+  const email = await signedIn(app, req, res);
+  if (!email) return;
+
+  const day = req.body || {};
+  const centre = day.centre?.id;
+  if (day.format !== 'navgurukul.attendance.day/1' || typeof centre !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day.date || '')) {
+    return res.status(400).json({ message: 'That is not a day from the attendance app.' });
+  }
+  try {
+    const me = (await app.firestore().collection('users').doc(email).get());
+    const u = me.exists ? me.data() : null;
+    if (!u || u.role !== 'MANAGER' || u.active === false || u.centre !== centre) {
+      return res.status(403).json({ message: 'Only a manager of this centre can send its attendance.' });
+    }
+  } catch (error) {
+    console.error('Attendance push: could not read the manager:', error.message);
+    return res.status(500).json({ message: 'Server error' });
+  }
+  if (!gharApi.attendanceURL) return res.status(503).json({ message: "Ghar's attendance address is not set yet." });
+  if (!gharApi.token) return res.status(503).json({ message: 'The Ghar token is not set on the server.' });
+
+  try {
+    await gharApi.sendAttendance(day);
+    console.log(`Attendance push: ${centre} ${day.date} sent by ${email} (${(day.records || []).length} records)`);
+    res.json({ result: 'sent' });
+  } catch (error) {
+    const status = error.response?.status;
+    const said = error.response?.data?.message || error.message;
+    console.error(`Attendance push: Ghar refused ${centre} ${day.date}:`, status, said);
+    res.status(502).json({ message: `Ghar did not take it${status ? ` (${status})` : ''}: ${String(said).slice(0, 150)}` });
   }
 });
 

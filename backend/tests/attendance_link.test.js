@@ -74,6 +74,7 @@ people['nolink@navgurukul.org'] = { email: 'nolink@navgurukul.org', role: 'stude
 tokens['tok-nolink'] = { email: 'nolink@navgurukul.org', email_verified: true };
 
 const app = express();
+app.use(express.json());
 app.use('/api/attendance', router);
 const link = (token) => request(app).post('/api/attendance/link').set('Authorization', token ? `Bearer ${token}` : '');
 
@@ -138,6 +139,26 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
   const late = await router._internals.freshFromGhar({ role: 'student', email: 'x@y.org' }, 200);
   check('a slow Ghar is not waited on past the limit', late === false && Date.now() - t0 < 1000);
   check('found by the Ghar campus name', r.status === 200 && docs.get('users/nolink@navgurukul.org')?.centre === 'dharamashala', JSON.stringify(r.body));
+
+  console.log('\nPush to Ghar');
+  const sent = [];
+  gharApi.sendAttendance = async (d) => { sent.push(d); };
+  const push = (token, body) => request(app).post('/api/attendance/push').set('Authorization', token ? `Bearer ${token}` : '').send(body);
+  const day = { format: 'navgurukul.attendance.day/1', centre: { id: 'dharamshala', name: 'Dharamshala' }, date: '2026-12-21', records: [{ email: 'asha@navgurukul.org', status: 'present' }] };
+  check('401 without a token', (await push('', day)).status === 401);
+  check('400 for something else', (await push('tok-poc', { hello: 1 })).status === 400);
+  check('403 for a student', (await push('tok-asha', day)).status === 403);
+  check('403 for a manager of another centre', (await push('tok-poc', { ...day, centre: { id: 'pune' } })).status === 403);
+  gharApi.attendanceURL = '';
+  r = await push('tok-poc', day);
+  check('503 until Ghar\'s address is set', r.status === 503 && sent.length === 0, JSON.stringify(r.body));
+  gharApi.attendanceURL = 'https://ghar.example/attendance';
+  gharApi.token = 'ghar-token';
+  r = await push('tok-poc', day);
+  check('a manager\'s day is sent to Ghar as it is', r.status === 200 && sent.length === 1 && sent[0].records[0].email === 'asha@navgurukul.org', JSON.stringify(r.body));
+  gharApi.sendAttendance = async () => { const e = new Error('bad'); e.response = { status: 422, data: { message: 'unknown student' } }; throw e; };
+  r = await push('tok-poc', day);
+  check('Ghar refusing is passed on', r.status === 502 && /422.*unknown student/.test(r.body.message), JSON.stringify(r.body));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

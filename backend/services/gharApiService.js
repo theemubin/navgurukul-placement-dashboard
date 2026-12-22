@@ -8,6 +8,9 @@ class GharApiService {
     constructor() {
         this.baseURL = 'https://ghar.navgurukul.org';
         this.token = process.env.NAVGURUKUL_API_TOKEN;
+        // Where the attendance app's days are sent (POST, JSON "navgurukul.attendance.day/1"). Empty until Ghar gives
+        // the address: the attendance push then answers 503 and nothing is sent.
+        this.attendanceURL = '';
         
         if (this.token) {
             console.log(`[GharAPI] Service initialized with token: ${this.token.substring(0, 10)}...`);
@@ -321,6 +324,14 @@ class GharApiService {
         } catch (error) {
             throw new Error(`Batch sync failed: ${error.message}`);
         }
+    }
+
+    /**
+     * Sends one day of the attendance app's marks to Ghar, with this service's token.
+     * @param {object} day - the app's "navgurukul.attendance.day/1" JSON
+     */
+    async sendAttendance(day) {
+        await this.client.post(this.attendanceURL, day, { timeout: 30000 });
     }
 
     /**
