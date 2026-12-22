@@ -22,7 +22,7 @@ services:
       - key: ATTENDANCE_FIREBASE_SERVICE_ACCOUNT
         sync: false  # Attendance app's Firebase service-account JSON: saves school and campus when someone signs in there (optional)
       - key: ATTENDANCE_CENTRE_MAP
-        sync: false  # Optional: campus code=attendance centre id pairs, e.g. DHARAMSHALA=dharamashala
+        sync: false  # Optional: campus code=attendance centre id pairs, e.g. DHARAMSHALA=dharamshala
       - key: PORT
         value: 10000
 

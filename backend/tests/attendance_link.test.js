@@ -4,7 +4,7 @@
 
 delete process.env.ATTENDANCE_FIREBASE_SERVICE_ACCOUNT;
 delete process.env.ATTENDANCE_FIREBASE_SERVICE_ACCOUNT_PATH;
-process.env.ATTENDANCE_CENTRE_MAP = 'DHARAMSHALA=dharamashala';
+process.env.ATTENDANCE_CENTRE_MAP = 'DHARAMSHALA=dharamshala';
 
 const express = require('express');
 const request = require('supertest');
@@ -94,11 +94,11 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
   let r = await link('tok-asha');
   const asha = docs.get('users/asha@navgurukul.org');
   check('added', r.status === 200 && r.body.result === 'added', JSON.stringify(r.body));
-  check('centre from the map, school, name', asha?.centre === 'dharamashala' && asha.school === 'Programming' && asha.name === 'Asha Kumari', JSON.stringify(asha));
+  check('centre from the map, school, name', asha?.centre === 'dharamshala' && asha.school === 'Programming' && asha.name === 'Asha Kumari', JSON.stringify(asha));
   check('student, counted, active, joined, stamped', asha.role === 'STUDENT' && asha.counted === true && asha.active === true && asha.joined === '2026-07-01' && asha.updatedAt === STAMP);
   check('Ghar attendance and its date saved', asha.gharAttendance === 91.5 && asha.gharAttendanceAt === new Date().toISOString().slice(0, 10), JSON.stringify(asha));
   check('fresh Ghar data is not refreshed', !gharSynced.includes('asha@navgurukul.org'));
-  check('centre created with the campus name', docs.get('centres/dharamashala')?.name === 'Dharamshala');
+  check('centre created with the campus name', docs.get('centres/dharamshala')?.name === 'Dharamshala');
   r = await link('tok-asha');
   check('second sign-in writes nothing', r.body.result === 'unchanged');
 
@@ -110,12 +110,12 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
   const moved = docs.get('users/asha@navgurukul.org');
   check('updated to the new campus and school', r.body.result === 'updated' && moved.centre === 'pune' && moved.school === 'Business');
   check('counted and council kept', moved.counted === false && moved.council === true);
-  check('old centre gets a moved note', docs.get('centres/dharamashala/moved/asha@navgurukul.org')?.to === 'pune');
+  check('old centre gets a moved note', docs.get('centres/dharamshala/moved/asha@navgurukul.org')?.to === 'pune');
 
   console.log('\nCampus POC and inactive students');
   r = await link('tok-poc');
   const poc = docs.get('users/poc@navgurukul.org');
-  check('POC is a manager, not counted', poc?.role === 'MANAGER' && poc.counted === false && poc.centre === 'dharamashala');
+  check('POC is a manager, not counted', poc?.role === 'MANAGER' && poc.counted === false && poc.centre === 'dharamshala');
   r = await link('tok-gone');
   check('a dropout who was never added is not added', r.body.result === 'not-added' && !docs.has('users/gone@navgurukul.org'));
   docs.set('users/gone@navgurukul.org', { name: 'Ravi P', school: 'Business', centre: 'pune', active: true, role: 'STUDENT' });
@@ -131,7 +131,7 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
   const t0 = Date.now();
   const late = await router._internals.freshFromGhar({ role: 'student', email: 'x@y.org' }, 200);
   check('a slow Ghar is not waited on past the limit', late === false && Date.now() - t0 < 1000);
-  check('found by the Ghar campus name', r.status === 200 && docs.get('users/nolink@navgurukul.org')?.centre === 'dharamashala', JSON.stringify(r.body));
+  check('found by the Ghar campus name', r.status === 200 && docs.get('users/nolink@navgurukul.org')?.centre === 'dharamshala', JSON.stringify(r.body));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
