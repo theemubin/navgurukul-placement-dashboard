@@ -127,7 +127,9 @@ const profileFor = (user, campus = user?.campus) => {
 /**
  * Writes [p] to the attendance Firestore for [email]. Name, school, centre and active follow this dashboard;
  * role, counted, council and joined are only set when the person is first added (managers change them in the app),
- * except that a campus POC is always a manager. Writes nothing when nothing changed.
+ * except that a campus POC is always a manager. A manager's centre is only set when they first become one: after
+ * that it is theirs (a POC's campus here can be wrong, or one of several), and they change it in the app.
+ * Writes nothing when nothing changed.
  */
 const save = async (db, admin, email, p) => {
   const ref = db.collection('users').doc(email);
@@ -136,7 +138,9 @@ const save = async (db, admin, email, p) => {
   if (!old && !p.active) return 'not-added';
 
   const now = admin.firestore.FieldValue.serverTimestamp();
-  const fields = { name: p.name, school: p.school || old?.school || '', centre: p.centre, active: p.active };
+  const keepCentre = old?.role === 'MANAGER' && !!old.centre;
+  const centreId = keepCentre ? old.centre : p.centre;
+  const fields = { name: p.name, school: p.school || old?.school || '', centre: centreId, active: p.active };
   if (p.role === 'STUDENT') Object.assign(fields, { gharAttendance: p.gharAttendance ?? null, gharAttendanceAt: p.gharAttendanceAt || '' });
   if (p.role === 'MANAGER') fields.role = 'MANAGER';
   const changed = !old || Object.entries(fields).some(([k, v]) => old[k] !== v);
@@ -148,12 +152,13 @@ const save = async (db, admin, email, p) => {
   } else {
     batch.set(ref, { ...fields, updatedAt: now }, { merge: true });
     // Moved campus: the old centre's phones drop them from their lists (same note the app's own move leaves).
-    if (old.centre && old.centre !== p.centre) {
-      batch.set(db.collection('centres').doc(old.centre).collection('moved').doc(email), { to: p.centre, updatedAt: now });
+    if (old.centre && old.centre !== centreId) {
+      batch.set(db.collection('centres').doc(old.centre).collection('moved').doc(email), { to: centreId, updatedAt: now });
     }
   }
-  const centre = db.collection('centres').doc(p.centre);
-  if (!(await centre.get()).exists) batch.set(centre, { name: p.centreName || p.centre }, { merge: true });
+  // A manager kept at their own centre creates no centre for the dashboard's campus.
+  const centre = db.collection('centres').doc(centreId);
+  if (!keepCentre && !(await centre.get()).exists) batch.set(centre, { name: p.centreName || p.centre }, { merge: true });
   await batch.commit();
   return old ? 'updated' : 'added';
 };
