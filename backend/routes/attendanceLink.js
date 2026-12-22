@@ -180,7 +180,10 @@ router.post('/link', async (req, res) => {
   let email;
   try {
     const claims = await app.auth().verifyIdToken(token);
-    if (!claims.email || claims.email_verified !== true) return res.status(401).json({ message: 'That account has no verified email.' });
+    // TEMPORARY: the attendance app's test accounts (email and password, made only in its Firebase console with
+    // sign-up turned off) count as checked. Remove with the app's test sign-in.
+    const testAccount = claims.firebase?.sign_in_provider === 'password';
+    if (!claims.email || (claims.email_verified !== true && !testAccount)) return res.status(401).json({ message: 'That account has no verified email.' });
     email = claims.email.trim().toLowerCase();
   } catch (error) {
     return res.status(401).json({ message: 'Sign-in could not be checked.' });

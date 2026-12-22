@@ -48,6 +48,7 @@ const tokens = {
   'tok-poc': { email: 'poc@navgurukul.org', email_verified: true },
   'tok-gone': { email: 'gone@navgurukul.org', email_verified: true },
   'tok-unverified': { email: 'asha@navgurukul.org', email_verified: false },
+  'tok-test-account': { email: 'stranger@gmail.com', email_verified: false, firebase: { sign_in_provider: 'password' } },
   'tok-stranger': { email: 'stranger@gmail.com', email_verified: true },
 };
 const fakeApp = {
@@ -87,6 +88,7 @@ const link = (token) => request(app).post('/api/attendance/link').set('Authoriza
   check('401 for a bad token', (await link('nope')).status === 401);
   check('401 for an unverified email', (await link('tok-unverified')).status === 401);
   check('404 for someone not in the dashboard', (await link('tok-stranger')).status === 404);
+  check('a console-made test account is let through (404: not in the dashboard)', (await link('tok-test-account')).status === 404);
 
   console.log('\nStudent');
   let r = await link('tok-asha');
