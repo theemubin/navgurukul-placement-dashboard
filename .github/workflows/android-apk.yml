@@ -168,6 +168,33 @@ jobs:
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Starts the APK on an emulator and fails the build if it does not stay open, so an APK
+      # that crashes on launch (like 1.0.2) is never published.
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Launch test on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          APK: ${{ github.workspace }}/${{ steps.apk.outputs.file }}
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          working-directory: .
+          script: |
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell am start -W -n org.navgurukul.placements/.MainActivity
+            sleep 20
+            adb logcat -d -b crash | tee crash.txt
+            if ! adb shell pidof org.navgurukul.placements || [ -s crash.txt ]; then echo "::error::The app crashed or closed on launch (crash log above)"; exit 1; fi
+            echo "App started and stayed open"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ng-placements-apk
