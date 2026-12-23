@@ -29,6 +29,10 @@ on:
         description: 'Version name shown to students, e.g. 1.0.1'
         required: false
         default: ''
+      crash_test:
+        description: 'Diagnostics: launch the published APK on emulators instead of building'
+        required: false
+        default: 'false'
 
 permissions:
   contents: write
@@ -38,7 +42,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  crash-test:
+    if: github.event_name == 'workflow_dispatch' && inputs.crash_test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 28, 29, 30, 33, 34, 35]
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Download the published APK
+        run: curl -sSL -o app.apk https://github.com/${{ github.repository }}/releases/latest/download/ng-placements.apk && ls -la app.apk
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api >= 30 && 'google_apis' || 'default' }}
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: |
+            adb install -r app.apk
+            adb logcat -c
+            adb shell am start -W -n org.navgurukul.placements/.MainActivity || true
+            sleep 25
+            adb shell pidof org.navgurukul.placements && echo "RESULT api ${{ matrix.api }}: RUNNING" || echo "RESULT api ${{ matrix.api }}: NOT RUNNING"
+            adb logcat -d -b crash > crash.txt || true
+            adb logcat -d | grep -iE "AndroidRuntime|FATAL|placements|Capacitor|chromium|WebView" | tail -300 > log.txt || true
+            echo "----- crash buffer -----"; cat crash.txt
+            echo "----- filtered log -----"; cat log.txt
+            adb shell dumpsys package com.google.android.webview | grep -m2 versionName || true
+
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.crash_test != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
