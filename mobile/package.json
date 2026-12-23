@@ -1,6 +1,6 @@
 {
   "name": "navgurukul-placements-app",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "NavGurukul Placements student Android app (Capacitor)",
   "type": "module",
