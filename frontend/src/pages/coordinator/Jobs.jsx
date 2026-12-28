@@ -607,11 +607,16 @@ const CoordinatorJobs = () => {
     }
   };
 
+  // Closing always works, even while sending, so the pop-up can never trap the coordinator.
+  const messageSendRef = useRef(0);
   const closeMessageModal = () => {
-    if (!sendingMessage) {
-      setMessageModal({ show: false, job: null, recipients: [], loading: false });
-      setCoordinatorMessage('');
+    if (sendingMessage) {
+      messageSendRef.current += 1; // ignore the reply of the send that is still running
+      setSendingMessage(false);
+      toast('Closed while sending. Check the job timeline before sending this message again.', { icon: 'ℹ️' });
     }
+    setMessageModal({ show: false, job: null, recipients: [], loading: false });
+    setCoordinatorMessage('');
   };
 
   const handleSendMessage = async () => {
@@ -621,13 +626,16 @@ const CoordinatorJobs = () => {
       return;
     }
 
+    const sendId = messageSendRef.current + 1;
+    messageSendRef.current = sendId;
     setSendingMessage(true);
     try {
       const response = await jobAPI.sendMessage(messageModal.job._id, message);
-      const { discordFailed, announcementSaved, announcementRecipientCount = 0 } = response.data;
+      if (messageSendRef.current !== sendId) return; // the pop-up was closed meanwhile
+      const { discordFailed, discordTimedOut, announcementSaved, announcementRecipientCount = 0 } = response.data;
       const threadError = response.data.discord?.threadDelivery?.error;
       if (discordFailed) {
-        toast(`Discord was unavailable. The update was posted to ${announcementRecipientCount} student dashboard${announcementRecipientCount === 1 ? '' : 's'}.`, { icon: '⚠️' });
+        toast(`${discordTimedOut ? 'Discord is slow right now and may post this later.' : 'Discord was unavailable.'} The update was posted to ${announcementRecipientCount} student dashboard${announcementRecipientCount === 1 ? '' : 's'}. Do not resend.`, { icon: '⚠️', duration: 8000 });
       } else {
         toast.success(threadError
           ? 'Message sent to available channels; the job thread was unavailable.'
@@ -641,10 +649,15 @@ const CoordinatorJobs = () => {
       setMessageModal({ show: false, job: null, recipients: [], loading: false });
       setCoordinatorMessage('');
     } catch (error) {
+      if (messageSendRef.current !== sendId) return;
       console.error('Failed to send job message:', error);
-      toast.error(error.response?.data?.message || 'Failed to send Discord message');
+      if (error.code === 'ECONNABORTED') {
+        toast.error('The server took too long to answer. Check the job timeline before sending this message again.', { duration: 8000 });
+      } else {
+        toast.error(error.response?.data?.message || 'Failed to send Discord message');
+      }
     } finally {
-      setSendingMessage(false);
+      if (messageSendRef.current === sendId) setSendingMessage(false);
     }
   };
 
@@ -1375,7 +1388,7 @@ const CoordinatorJobs = () => {
                   Send an update for <span className="font-medium text-gray-700">{messageModal.job?.title}</span> to its current process participants. It will also appear on their dashboards and on their Campus PoCs’ dashboards.
                 </p>
               </div>
-              <button onClick={closeMessageModal} disabled={sendingMessage} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="Close message dialog">
+              <button onClick={closeMessageModal} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="Close message dialog">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -1417,7 +1430,7 @@ const CoordinatorJobs = () => {
             </div>
 
             <div className="mt-6 flex justify-end gap-3">
-              <button onClick={closeMessageModal} disabled={sendingMessage} className="btn btn-secondary">Cancel</button>
+              <button onClick={closeMessageModal} className="btn btn-secondary">{sendingMessage ? 'Close' : 'Cancel'}</button>
               <button onClick={handleSendMessage} disabled={sendingMessage || messageModal.loading} className="btn btn-primary">
                 {sendingMessage ? 'Sending...' : 'Send Message'}
               </button>
