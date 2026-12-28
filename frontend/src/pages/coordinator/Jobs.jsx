@@ -70,7 +70,6 @@ const CoordinatorJobs = () => {
   const [triageLoadingJobId, setTriageLoadingJobId] = useState(null);
   const [messageModal, setMessageModal] = useState({ show: false, job: null, recipients: [], loading: false });
   const [coordinatorMessage, setCoordinatorMessage] = useState('');
-  const [sendingMessage, setSendingMessage] = useState(false);
 
   // Sync pagination with sessionStorage and URL
   const updatePage = (newPage) => {
@@ -594,12 +593,18 @@ const CoordinatorJobs = () => {
     }
   };
 
+  // Jobs with a message still on its way, and drafts kept after a failed send (keyed by job id).
+  const [sendingJobIds, setSendingJobIds] = useState([]);
+  const failedMessageDrafts = useRef({});
+
   const openMessageModal = async (job) => {
     setMessageModal({ show: true, job, recipients: [], loading: true });
-    setCoordinatorMessage('');
+    setCoordinatorMessage(failedMessageDrafts.current[job._id] || '');
     try {
       const response = await jobAPI.getMessageRecipients(job._id);
-      setMessageModal({ show: true, job, recipients: response.data.recipients || [], loading: false });
+      setMessageModal((current) => (current.show && current.job?._id === job._id
+        ? { show: true, job, recipients: response.data.recipients || [], loading: false }
+        : current));
     } catch (error) {
       console.error('Failed to load job message recipients:', error);
       toast.error(error.response?.data?.message || 'Failed to load message recipients');
@@ -608,43 +613,65 @@ const CoordinatorJobs = () => {
   };
 
   const closeMessageModal = () => {
-    if (!sendingMessage) {
-      setMessageModal({ show: false, job: null, recipients: [], loading: false });
-      setCoordinatorMessage('');
-    }
+    setMessageModal({ show: false, job: null, recipients: [], loading: false });
+    setCoordinatorMessage('');
   };
 
+  // The pop-up closes as soon as Send is clicked. One toast follows the message:
+  // "Sending..." -> "Still sending..." (if slow) -> success or the exact error.
   const handleSendMessage = async () => {
     const message = coordinatorMessage.trim();
     if (!message) {
       toast.error('Enter a message before sending.');
       return;
     }
+    const job = messageModal.job;
+    const count = messageModal.recipients.length;
+    const label = `"${job.title}"`;
+    const toastId = `job-message-${job._id}-${Date.now()}`;
 
-    setSendingMessage(true);
+    closeMessageModal();
+    setSendingJobIds((ids) => [...ids, job._id]);
+    toast.loading(`Sending message for ${label} to ${count} student${count === 1 ? '' : 's'}...`, { id: toastId });
+    const slowTimer = setTimeout(() => {
+      toast.loading(`Still sending message for ${label}. This can take up to a minute; you can keep working.`, { id: toastId });
+    }, 8000);
+
     try {
-      const response = await jobAPI.sendMessage(messageModal.job._id, message);
-      const { discordFailed, announcementSaved, announcementRecipientCount = 0 } = response.data;
+      const response = await jobAPI.sendMessage(job._id, message);
+      delete failedMessageDrafts.current[job._id];
+      const { discordFailed, discordTimedOut, announcementSaved, announcementRecipientCount = 0 } = response.data;
       const threadError = response.data.discord?.threadDelivery?.error;
+      const dashboards = `${announcementRecipientCount} student dashboard${announcementRecipientCount === 1 ? '' : 's'}`;
       if (discordFailed) {
-        toast(`Discord was unavailable. The update was posted to ${announcementRecipientCount} student dashboard${announcementRecipientCount === 1 ? '' : 's'}.`, { icon: '⚠️' });
+        toast.success(
+          `Message for ${label} posted to ${dashboards}. ${discordTimedOut ? 'Discord is slow and may post it a little later.' : 'Discord was unavailable, so it was not posted there.'} Do not resend.`,
+          { id: toastId, duration: 9000 }
+        );
+      } else if (announcementSaved === false) {
+        toast.error(`Message for ${label} was sent to Discord, but could not be posted to student dashboards. Do not resend.`, { id: toastId, duration: 9000 });
       } else {
-        toast.success(threadError
-          ? 'Message sent to available channels; the job thread was unavailable.'
-          : 'Message sent to Discord.');
-        if (announcementSaved === false) {
-          toast.error('The update could not be posted to student dashboards. Do not resend; Discord already has it.');
-        } else if (announcementRecipientCount > 0) {
-          toast.success(`Posted to ${announcementRecipientCount} student dashboard${announcementRecipientCount === 1 ? '' : 's'}.`);
-        }
+        toast.success(
+          `Message for ${label} sent: Discord${threadError ? ' (job thread unavailable)' : ''} and ${dashboards}.`,
+          { id: toastId, duration: 6000 }
+        );
       }
-      setMessageModal({ show: false, job: null, recipients: [], loading: false });
-      setCoordinatorMessage('');
     } catch (error) {
       console.error('Failed to send job message:', error);
-      toast.error(error.response?.data?.message || 'Failed to send Discord message');
+      let reason;
+      if (error.code === 'ECONNABORTED') {
+        reason = 'The server took too long to answer. It may still have gone through: check the job timeline before sending again.';
+      } else if (!error.response) {
+        reason = 'Could not reach the server. Check your internet connection and try again.';
+      } else {
+        reason = error.response.data?.message || `The server returned an error (${error.response.status}).`;
+      }
+      failedMessageDrafts.current[job._id] = message;
+      if (!/[.!?]$/.test(reason)) reason += '.';
+      toast.error(`Message for ${label} was not sent. ${reason} Your text is kept if you reopen Send Message.`, { id: toastId, duration: 10000 });
     } finally {
-      setSendingMessage(false);
+      clearTimeout(slowTimer);
+      setSendingJobIds((ids) => ids.filter((id) => id !== job._id));
     }
   };
 
@@ -1375,7 +1402,7 @@ const CoordinatorJobs = () => {
                   Send an update for <span className="font-medium text-gray-700">{messageModal.job?.title}</span> to its current process participants. It will also appear on their dashboards and on their Campus PoCs’ dashboards.
                 </p>
               </div>
-              <button onClick={closeMessageModal} disabled={sendingMessage} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="Close message dialog">
+              <button onClick={closeMessageModal} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="Close message dialog">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -1391,7 +1418,6 @@ const CoordinatorJobs = () => {
               rows={5}
               placeholder="Share an update with the applicants..."
               className="w-full resize-y rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
-              disabled={sendingMessage}
             />
             <p className="mt-1 text-right text-xs text-gray-400">{coordinatorMessage.length}/1500</p>
 
@@ -1417,9 +1443,14 @@ const CoordinatorJobs = () => {
             </div>
 
             <div className="mt-6 flex justify-end gap-3">
-              <button onClick={closeMessageModal} disabled={sendingMessage} className="btn btn-secondary">Cancel</button>
-              <button onClick={handleSendMessage} disabled={sendingMessage || messageModal.loading} className="btn btn-primary">
-                {sendingMessage ? 'Sending...' : 'Send Message'}
+              <button onClick={closeMessageModal} className="btn btn-secondary">Cancel</button>
+              <button
+                onClick={handleSendMessage}
+                disabled={messageModal.loading || sendingJobIds.includes(messageModal.job?._id)}
+                title={sendingJobIds.includes(messageModal.job?._id) ? 'The previous message for this job is still sending' : undefined}
+                className="btn btn-primary"
+              >
+                {sendingJobIds.includes(messageModal.job?._id) ? 'Previous message sending...' : 'Send Message'}
               </button>
             </div>
           </div>

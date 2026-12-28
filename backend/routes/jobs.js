@@ -1823,6 +1823,9 @@ router.get('/:id/message-recipients', auth, authorize('coordinator', 'manager'),
   }
 });
 
+// How long a coordinator message waits for Discord before answering (dashboards are saved first).
+const DISCORD_SEND_TIMEOUT_MS = Number(process.env.DISCORD_SEND_TIMEOUT_MS) || 20000;
+
 router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
   body('message').isString().trim().isLength({ min: 1, max: 1500 }).withMessage('Message must be between 1 and 1500 characters')
 ], async (req, res) => {
@@ -1835,9 +1838,6 @@ router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
 
     const applications = await getMessageRecipients(job._id);
     const students = applications.map((application) => application.student).filter(Boolean);
-    const result = await discordService.sendCoordinatorMessage(job, req.user, students, req.body.message.trim());
-
-    const discordFailed = Boolean(result.error && result.deliveries.length === 0);
 
     const companyName = job.company?.name || 'Company';
     const announcedBy = [req.user.firstName, req.user.lastName].filter(Boolean).join(' ') || 'Placement Team';
@@ -1849,8 +1849,8 @@ router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
       )
     ];
 
-    // The Discord message may already be out, so a failure here must not look like a total
-    // failure to the coordinator (a retry would double-post to Discord).
+    // Post to student dashboards first: it doesn't depend on Discord, so a slow or rate-limited
+    // Discord can never leave the coordinator without a saved update.
     let announcementSaved = true;
     const announcementId = newAnnouncementId();
     try {
@@ -1875,6 +1875,27 @@ router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
       console.error('Failed to save student job announcement:', notificationError);
       announcementSaved = false;
     }
+
+    // Discord gets a time limit. Without one, a slow or rate-limited Discord kept this request open
+    // and the coordinator's pop-up stuck on "Sending..." with nothing saved.
+    let result;
+    let discordTimedOut = false;
+    let discordTimer;
+    try {
+      result = await Promise.race([
+        discordService.sendCoordinatorMessage(job, req.user, students, req.body.message.trim()),
+        new Promise((resolve) => {
+          discordTimer = setTimeout(() => {
+            discordTimedOut = true;
+            resolve({ error: 'Discord did not respond in time', deliveries: [] });
+          }, DISCORD_SEND_TIMEOUT_MS);
+        })
+      ]);
+    } finally {
+      clearTimeout(discordTimer);
+    }
+    if (discordTimedOut) console.error(`Send job message: Discord did not respond within ${DISCORD_SEND_TIMEOUT_MS} ms for job ${job._id}`);
+    const discordFailed = Boolean(result.error && result.deliveries.length === 0);
 
     if (discordFailed && !announcementSaved) {
       return res.status(502).json({ message: 'Unable to send Discord message or save the student announcement', discord: result });
@@ -1912,6 +1933,7 @@ router.post('/:id/send-message', auth, authorize('coordinator', 'manager'), [
       discordFailed,
       announcementSaved,
       announcementRecipientCount: announcementSaved ? announcementRecipients.length : 0,
+      discordTimedOut,
       discord: result
     });
   } catch (error) {

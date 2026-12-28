@@ -319,7 +319,8 @@ export const jobAPI = {
   assignCoordinator: (jobId, coordinatorId) => api.patch(`/jobs/${jobId}/coordinator`, { coordinatorId }),
   broadcastJob: (jobId) => api.post(`/jobs/${jobId}/broadcast`),
   getMessageRecipients: (jobId) => api.get(`/jobs/${jobId}/message-recipients`),
-  sendMessage: (jobId, message) => api.post(`/jobs/${jobId}/send-message`, { message }),
+  // The server answers within ~20 s even when Discord is slow; the browser stops waiting at 45 s.
+  sendMessage: (jobId, message) => api.post(`/jobs/${jobId}/send-message`, { message }, { timeout: 45000 }),
   bulkUpdate: (jobId, data) => afterApplicationChange(api.post(`/jobs/${jobId}/bulk-update`, data)),
   getCoordinatorJobStats: (params) => api.get('/jobs/stats/summary', { params })
 };

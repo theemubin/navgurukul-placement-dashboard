@@ -73,7 +73,14 @@ class DiscordService {
                 intents: [
                     GatewayIntentBits.Guilds,
                     GatewayIntentBits.GuildMessages
-                ]
+                ],
+                // Fail fast instead of waiting silently: a long rate-limit wait used to hold
+                // requests open (the coordinator's "Send Message" stuck on "Sending...").
+                rest: {
+                    timeout: 10000,
+                    retries: 1,
+                    rejectOnRateLimit: (rateLimit) => (rateLimit.retryAfter || rateLimit.timeToReset || 0) > 5000
+                }
             });
 
             this.client.once('ready', () => {

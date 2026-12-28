@@ -21,6 +21,7 @@
     "test:attendance-link": "node tests/attendance_link.test.js",
     "test:job-notifications": "node tests/job_notifications.test.js",
     "test:job-form": "node tests/job_form.test.js",
+    "test:send-message": "node tests/send_message.test.js",
     "test:application-statuses": "node tests/application_statuses.test.js",
     "test:legacy-statuses": "node tests/legacy_application_statuses.test.js",
     "test:live-update": "node tests/live_update.test.js",
