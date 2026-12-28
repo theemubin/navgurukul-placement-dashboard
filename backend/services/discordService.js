@@ -27,6 +27,16 @@ function getZonedParts(date, timeZone = DIGEST_TIMEZONE) {
 }
 
 class DiscordService {
+    /**
+     * Give up on a rate limit only for sending messages to a channel, and only when the
+     * wait is long. Login (/gateway/bot) and other calls keep waiting as Discord asks.
+     */
+    static shouldFailFastOnRateLimit(rateLimit = {}) {
+        const waitMs = rateLimit.retryAfter || rateLimit.timeToReset || 0;
+        const isMessageSend = rateLimit.method === 'POST' && /^\/channels\/[^/]+\/messages/.test(rateLimit.route || '');
+        return isMessageSend && waitMs > 5000;
+    }
+
     constructor() {
         this.client = null;
         this.isReady = false;
@@ -74,12 +84,12 @@ class DiscordService {
                     GatewayIntentBits.Guilds,
                     GatewayIntentBits.GuildMessages
                 ],
-                // Fail fast instead of waiting silently: a long rate-limit wait used to hold
-                // requests open (the coordinator's "Send Message" stuck on "Sending...").
+                // Message sends fail fast instead of waiting out a long rate limit (that held the
+                // coordinator's "Send Message" open). Login and everything else still wait as
+                // Discord asks: failing login on a rate limit leaves the bot offline.
                 rest: {
-                    timeout: 10000,
-                    retries: 1,
-                    rejectOnRateLimit: (rateLimit) => (rateLimit.retryAfter || rateLimit.timeToReset || 0) > 5000
+                    timeout: 15000,
+                    rejectOnRateLimit: (rateLimit) => DiscordService.shouldFailFastOnRateLimit(rateLimit)
                 }
             });
 
@@ -95,7 +105,9 @@ class DiscordService {
 
             await this.client.login(botToken);
         } catch (error) {
-            console.error('Failed to initialize Discord bot:', error.message);
+            console.error('Failed to initialize Discord bot:', error.name, error.message || '', error.timeToReset ? `(rate limited, ${error.timeToReset} ms)` : '');
+            if (this.client) this.client.destroy().catch?.(() => {});
+            this.client = null;
             this.isReady = false;
             this.isInitializing = false;
         }
