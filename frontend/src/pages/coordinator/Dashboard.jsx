@@ -140,7 +140,7 @@ const CoordinatorDashboard = () => {
           <p className="text-gray-600">Manage jobs, applications, and placements</p>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/students" className="btn btn-secondary flex items-center gap-2" title="View student portfolios">
+          <Link to="/portfolios" className="btn btn-secondary flex items-center gap-2" title="View student portfolios">
             <Eye className="w-4 h-4" />
             Portfolios
           </Link>

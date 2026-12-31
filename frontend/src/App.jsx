@@ -28,7 +28,6 @@ import PendingApproval from './pages/auth/PendingApproval';
 import AccountInactive from './pages/auth/AccountInactive';
 
 // Public Pages
-import StudentPortfolio from './pages/StudentPortfolio';
 
 // Student Pages
 import StudentDashboard from './pages/student/Dashboard';
@@ -207,7 +206,8 @@ function App() {
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/auth/pending-approval" element={<PendingApproval />} />
       <Route path="/auth/account-inactive" element={<AccountInactive />} />
-      <Route path="/students" element={<StudentPortfolio />} />
+      {/* Old portfolio address: the public page lives at /portfolios */}
+      <Route path="/students" element={<Navigate to="/portfolios" replace />} />
 
       {/* Student Routes */}
       <Route path="/student" element={

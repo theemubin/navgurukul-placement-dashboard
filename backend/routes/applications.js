@@ -11,6 +11,7 @@ const { StudentJobReadiness } = require('../models/JobReadiness');
 const PostPlacementTracking = require('../models/PostPlacementTracking');
 const Campus = require('../models/Campus');
 const discordService = require('../services/discordService');
+const { hardEligibilityBlock } = require('../services/hardEligibility');
 const { auth, authorize, sameCampus } = require('../middleware/auth');
 const { cacheMiddleware, invalidateCache } = require('../middleware/cache');
 const cacheService = require('../services/redisCacheService');
@@ -706,6 +707,13 @@ router.post('/', auth, authorize('student'), [
       }
     }
 
+    // Campus and female-only rules can never be waived
+    const student = await User.findById(req.userId);
+    const hardBlock = hardEligibilityBlock(student, job);
+    if (hardBlock) {
+      return res.status(403).json({ message: hardBlock.message, code: `not_eligible_${hardBlock.code}` });
+    }
+
     // Check if already applied
     const existingApplication = await Application.findOne({
       student: req.userId,
@@ -723,7 +731,6 @@ router.post('/', auth, authorize('student'), [
     }
 
     // Use the resume the student picked (by id or URL), and only if it is one of their own
-    const student = await User.findById(req.userId);
     const chosenResume = resolveStudentResume(student, selectedResumeId || resume);
     if (!chosenResume) {
       return res.status(400).json({ message: 'The selected resume was not found in your profile. Please pick one of your uploaded resumes.' });

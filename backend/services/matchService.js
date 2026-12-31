@@ -852,6 +852,7 @@ async function getJobsWithMatch(student, jobs, options = {}) {
 }
 
 module.exports = {
+  resolvedValues,
   calculateMatch,
   calculateSkillMatch,
   calculateEligibilityMatch,

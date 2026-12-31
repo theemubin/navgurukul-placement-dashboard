@@ -493,7 +493,7 @@ const JobDetails = () => {
       {/* Back Button */}
       <button
         onClick={handleBack}
-        className="flex items-center gap-2 text-gray-600 hover:text-gray-900 font-bold uppercase tracking-widest text-[10px]"
+        className="flex items-center gap-2 text-gray-600 hover:text-gray-900 font-bold text-xs"
       >
         <ArrowLeft className="w-4 h-4" />
         {user ? (user.role === 'student' ? 'Back to Jobs' : 'Back to Dashboard') : 'Back to Login'}
@@ -596,7 +596,7 @@ const JobDetails = () => {
           {!user ? (
             <button
               onClick={loginRedirect}
-              className="btn btn-primary shadow-lg shadow-primary-200 px-6 py-2.5 flex items-center gap-2 font-bold uppercase tracking-wider text-xs"
+              className="btn btn-primary shadow-lg shadow-primary-200 px-6 py-2.5 flex items-center gap-2 font-bold text-xs"
             >
               Log In to Apply
             </button>
@@ -616,7 +616,7 @@ const JobDetails = () => {
                    title="View Applied Students"
                  >
                     <p className="text-lg font-bold text-blue-600">{job.applicationCount || 0}</p>
-                    <p className="text-[10px] text-gray-400 font-black uppercase">Applied</p>
+                    <p className="text-xs text-gray-400 font-semibold">Applied</p>
                  </button>
                  <div className="w-px h-8 bg-gray-200" />
                  <button 
@@ -625,7 +625,7 @@ const JobDetails = () => {
                    title="View Selected Students"
                  >
                     <p className="text-lg font-bold text-green-600">{job.selectedCount || 0}</p>
-                    <p className="text-[10px] text-gray-400 font-black uppercase">Selected</p>
+                    <p className="text-xs text-gray-400 font-semibold">Selected</p>
                  </button>
               </div>
             </div>
@@ -653,7 +653,7 @@ const JobDetails = () => {
                     <AlertCircle className="w-5 h-5" />
                     <span className="font-bold">Profile Approval Required</span>
                   </div>
-                  <Link to="/student/profile" className="text-xs font-bold text-primary-600 hover:underline uppercase tracking-tighter">
+                  <Link to="/student/profile" className="text-xs font-bold text-primary-600 hover:underline">
                     Complete your profile →
                   </Link>
                 </div>
@@ -718,6 +718,20 @@ const JobDetails = () => {
                       return (
                         <div className="flex items-center gap-3">
                           <button className="btn btn-primary opacity-50" disabled>Loading…</button>
+                        </div>
+                      );
+                    }
+
+                    // Campus and female-only rules can't be waived, so neither Apply nor Show Interest is offered
+                    const hardRule = ['campus', 'gender']
+                      .map((key) => matchDetails?.breakdown?.eligibility?.details?.[key])
+                      .find((detail) => detail?.required && detail.meets === false);
+                    if (hardRule) {
+                      return (
+                        <div className="text-sm text-gray-700 bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl max-w-xl">
+                          {hardRule === matchDetails.breakdown.eligibility.details.gender
+                            ? 'This job is only open to female students.'
+                            : 'This job is only open to students from other campuses.'}
                         </div>
                       );
                     }
@@ -832,7 +846,7 @@ const JobDetails = () => {
                       ? `${matchDetails.breakdown.skills.matched || 0}/${matchDetails.breakdown.skills.required}`
                       : 'No skills listed'}
                   </div>
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">Skills Match</p>
+                  <p className="text-xs font-bold text-gray-400 mt-1">Skills Match</p>
                 </div>
                 <div className="p-3 bg-white rounded-xl border border-green-100 shadow-sm">
                   <div className={matchDetails.breakdown?.eligibility?.total ? 'text-lg font-bold text-green-600' : 'text-sm font-semibold text-gray-500 py-1'}>
@@ -840,7 +854,7 @@ const JobDetails = () => {
                       ? `${matchDetails.breakdown.eligibility.passed || 0}/${matchDetails.breakdown.eligibility.total}`
                       : 'Open to all'}
                   </div>
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">Eligibility</p>
+                  <p className="text-xs font-bold text-gray-400 mt-1">Eligibility</p>
                 </div>
                 <div className="p-3 bg-white rounded-xl border border-purple-100 shadow-sm">
                   <div className="text-lg font-bold text-purple-600">
@@ -850,7 +864,7 @@ const JobDetails = () => {
                       <span className="text-xs text-orange-500 font-bold">Need Permission</span>
                     )}
                   </div>
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">Apply Status</p>
+                  <p className="text-xs font-bold text-gray-400 mt-1">Apply Status</p>
                 </div>
               </div>
             </div>
@@ -1131,7 +1145,7 @@ const JobDetails = () => {
                             <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-gray-700">{body}</p>
                           )}
                           <div className="flex items-center gap-2 mt-1">
-                            <p className="text-[10px] font-medium text-gray-400 uppercase tracking-tighter">
+                            <p className="text-xs font-medium text-gray-400">
                               {formatEventDate(event.changedAt)}
                             </p>
                             {meta && (
@@ -1366,7 +1380,7 @@ const JobDetails = () => {
                             {r.fileName || 'Resume'}
                           </p>
                           {r.isPrimary && (
-                            <span className="bg-primary-100 text-primary-800 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border border-primary-200">
+                            <span className="bg-primary-100 text-primary-800 text-xs font-semibold px-1.5 py-0.5 rounded border border-primary-200">
                               Primary
                             </span>
                           )}
@@ -1519,7 +1533,7 @@ const JobDetails = () => {
                             {r.fileName || 'Resume'}
                           </p>
                           {r.isPrimary && (
-                            <span className="bg-primary-100 text-primary-800 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border border-primary-200">
+                            <span className="bg-primary-100 text-primary-800 text-xs font-semibold px-1.5 py-0.5 rounded border border-primary-200">
                               Primary
                             </span>
                           )}
@@ -1711,15 +1725,15 @@ const JobDetails = () => {
           <div className="flex gap-6 mb-4 px-1">
             <div className="text-center">
               <p className="text-2xl font-bold text-indigo-600">{eligibleStudentsModal.total ?? 0}</p>
-              <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest">Total Eligible</p>
+              <p className="text-xs text-gray-400 font-semibold">Total Eligible</p>
             </div>
             <div className="text-center">
               <p className="text-2xl font-bold text-green-600">{eligibleStudentsModal.applied ?? 0}</p>
-              <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest">Applied</p>
+              <p className="text-xs text-gray-400 font-semibold">Applied</p>
             </div>
             <div className="text-center">
               <p className="text-2xl font-bold text-orange-600">{eligibleStudentsModal.notApplied ?? 0}</p>
-              <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest">Not Applied</p>
+              <p className="text-xs text-gray-400 font-semibold">Not Applied</p>
             </div>
           </div>
           
@@ -1734,7 +1748,7 @@ const JobDetails = () => {
                   {eligibleStudentsModal.students.filter(s => !s.hasApplied).length > 0 ? (
                     <div className="overflow-hidden rounded-xl border border-gray-100 shadow-sm bg-white">
                       <table className="w-full table-fixed text-left">
-                        <thead className="bg-gray-50 text-gray-500 text-[10px] font-black uppercase tracking-widest border-b">
+                        <thead className="bg-gray-50 text-gray-500 text-xs font-semibold border-b">
                           <tr>
                             <th className="px-3 py-3 w-[40%]">Student</th>
                             <th className="px-3 py-3 w-[34%]">Skills</th>
@@ -1801,7 +1815,7 @@ const JobDetails = () => {
                   {eligibleStudentsModal.appliedStudents.length > 0 ? (
                     <div className="overflow-hidden rounded-xl border border-gray-100 shadow-sm bg-white">
                       <table className="w-full table-fixed text-left">
-                        <thead className="bg-gray-50 text-gray-500 text-[10px] font-black uppercase tracking-widest border-b">
+                        <thead className="bg-gray-50 text-gray-500 text-xs font-semibold border-b">
                           <tr>
                             <th className="px-3 py-3 w-[34%]">Student</th>
                             <th className="px-3 py-3 w-[18%]">Applied</th>
@@ -1844,7 +1858,7 @@ const JobDetails = () => {
                                         <FileText className="w-3.5 h-3.5" />
                                     </a>
                                   ) : (
-                                    <span className="text-[10px] text-gray-400 font-bold uppercase">No Resume</span>
+                                    <span className="text-xs text-gray-400 font-bold">No Resume</span>
                                   )}
                                 </td>
                                   <td className="px-3 py-3 text-right align-top">
@@ -1877,7 +1891,7 @@ const JobDetails = () => {
                   {eligibleStudentsModal.appliedStudents.filter(app => app.status === 'selected').length > 0 ? (
                     <div className="overflow-hidden rounded-xl border border-gray-100 shadow-sm bg-white">
                       <table className="w-full table-fixed text-left">
-                        <thead className="bg-gray-50 text-gray-500 text-[10px] font-black uppercase tracking-widest border-b">
+                        <thead className="bg-gray-50 text-gray-500 text-xs font-semibold border-b">
                           <tr>
                             <th className="px-3 py-3 w-[34%]">Student</th>
                             <th className="px-3 py-3 w-[18%]">Applied</th>
@@ -1920,7 +1934,7 @@ const JobDetails = () => {
                                         <FileText className="w-3.5 h-3.5" />
                                     </a>
                                   ) : (
-                                    <span className="text-[10px] text-gray-400 font-bold uppercase">No Resume</span>
+                                    <span className="text-xs text-gray-400 font-bold">No Resume</span>
                                   )}
                                 </td>
                                   <td className="px-3 py-3 text-right align-top">
@@ -1972,7 +1986,7 @@ const JobDetails = () => {
           </div>
           <button
             onClick={loginRedirect}
-            className="btn btn-primary text-xs shadow-lg shadow-primary-100 hover:translate-y-[-1px] transition-all px-4 py-2 font-bold uppercase tracking-wider"
+            className="btn btn-primary text-xs shadow-lg shadow-primary-100 hover:translate-y-[-1px] transition-all px-4 py-2 font-bold "
           >
             Sign In
           </button>

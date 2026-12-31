@@ -233,17 +233,17 @@ const StudentApplications = () => {
           {[loadErrors.applications, loadErrors.counts].filter(Boolean).join(' ')}
         </Alert>
       )}
-      {/* Quick status counts - Gen Z Pills */}
-      <div className="flex flex-wrap gap-4 items-center">
+      {/* Quick status filters */}
+      <div className="flex flex-wrap gap-2 items-center">
         {/* All Applicants button */}
         <button
           type="button"
           aria-pressed={activeFilter === 'all'}
           onClick={() => changeFilter('all')}
-          className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold ring-1 transition-all hover:scale-105 active:scale-95 ${
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold ring-1 transition-colors ${
             activeFilter === 'all'
-              ? 'bg-gray-800 text-white ring-gray-800'
-              : 'bg-gray-100 text-gray-700 ring-gray-200 hover:bg-gray-200'
+              ? 'bg-gray-900 text-white ring-gray-900'
+              : 'bg-white text-gray-700 ring-gray-200 hover:bg-gray-50'
           }`}
         >
           All Applications
@@ -255,13 +255,14 @@ const StudentApplications = () => {
         </button>
 
         {[
-          { label: 'Applied', count: 'applied', activeStyle: 'bg-blue-600 text-white ring-blue-600', inactiveStyle: 'bg-blue-50 text-blue-600 ring-blue-100 hover:bg-blue-100' },
-          { label: 'Interest Pending', count: 'interested', activeStyle: 'bg-pink-600 text-white ring-pink-600', inactiveStyle: 'bg-pink-50 text-pink-600 ring-pink-100 hover:bg-pink-100' },
-          { label: 'Shortlisted', count: 'shortlisted', activeStyle: 'bg-purple-600 text-white ring-purple-600', inactiveStyle: 'bg-purple-50 text-purple-600 ring-purple-100 hover:bg-purple-100' },
-          { label: 'In Process', count: 'in_progress', activeStyle: 'bg-yellow-600 text-white ring-yellow-600', inactiveStyle: 'bg-yellow-50 text-yellow-600 ring-yellow-100 hover:bg-yellow-100' },
-          { label: 'Selected', count: 'selected', activeStyle: 'bg-green-600 text-white ring-green-600', inactiveStyle: 'bg-green-50 text-green-600 ring-green-100 hover:bg-green-100' },
-          { label: 'Rejected', count: 'rejected', activeStyle: 'bg-red-600 text-white ring-red-600', inactiveStyle: 'bg-red-50 text-red-600 ring-red-100 hover:bg-red-100' },
-          { label: 'Withdrawn', count: 'withdrawn', activeStyle: 'bg-gray-600 text-white ring-gray-600', inactiveStyle: 'bg-gray-50 text-gray-600 ring-gray-200 hover:bg-gray-100' },
+          // One quiet style for every filter; a small dot carries the status colour
+          { label: 'Applied', count: 'applied', dot: 'bg-blue-500' },
+          { label: 'Interest Pending', count: 'interested', dot: 'bg-amber-500' },
+          { label: 'Shortlisted', count: 'shortlisted', dot: 'bg-indigo-500' },
+          { label: 'In Process', count: 'in_progress', dot: 'bg-sky-500' },
+          { label: 'Selected', count: 'selected', dot: 'bg-green-500' },
+          { label: 'Rejected', count: 'rejected', dot: 'bg-red-500' },
+          { label: 'Withdrawn', count: 'withdrawn', dot: 'bg-gray-400' },
         ].map((pill) => {
           const isActive = activeFilter === pill.count;
           return (
@@ -270,10 +271,11 @@ const StudentApplications = () => {
               type="button"
               aria-pressed={isActive}
               onClick={() => changeFilter(isActive ? 'all' : pill.count)}
-              className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold ring-1 transition-all hover:scale-105 active:scale-95 ${
-                isActive ? pill.activeStyle : pill.inactiveStyle
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold ring-1 transition-colors ${
+                isActive ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-700 ring-gray-200 hover:bg-gray-50'
               }`}
             >
+              <span className={`h-2 w-2 rounded-full ${pill.dot}`} aria-hidden="true" />
               {pill.label}
               <span className={`px-2 py-0.5 rounded-full text-[10px] shadow-sm transition-colors ${
                 isActive ? 'bg-white text-gray-900' : 'bg-white text-gray-700'
@@ -367,7 +369,7 @@ const StudentApplications = () => {
           <div className="flex-1 overflow-y-auto p-6 space-y-8">
             {/* Status Hero */}
             <div className="text-center space-y-2 py-4">
-              <div className="inline-block px-4 py-1.5 rounded-full bg-primary-100 text-primary-700 text-xs font-black uppercase tracking-widest mb-2">
+              <div className="inline-block px-4 py-1.5 rounded-full bg-primary-100 text-primary-700 text-xs font-semibold mb-2">
                 {getApplicationStatusInfo(selectedApp).label}
               </div>
               {selectedApp?.status === 'selected' ? (
@@ -390,7 +392,7 @@ const StudentApplications = () => {
 
             {/* Conversational Timeline */}
             <div className="space-y-6">
-              <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest border-b pb-2">Application Journey</h5>
+              <h5 className="text-xs font-bold text-gray-400 border-b pb-2">Application Journey</h5>
 
               <div className="space-y-6 relative">
                 <div className="absolute left-4 top-2 bottom-2 w-0.5 bg-gray-100" />
@@ -403,7 +405,7 @@ const StudentApplications = () => {
                     </div>
                     <div className="bg-primary-50 p-4 rounded-2xl rounded-tl-none border border-primary-100">
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-[10px] font-bold text-primary-700 uppercase">{isPocDecision(selectedApp) ? 'Note from your Campus PoC' : 'Latest Note from Team'}</span>
+                        <span className="text-xs font-bold text-primary-700">{isPocDecision(selectedApp) ? 'Note from your Campus PoC' : 'Latest Note from Team'}</span>
                       </div>
                       <p className="text-sm text-gray-800 leading-relaxed italic font-medium">"{selectedApp.feedback}"</p>
                     </div>
@@ -422,7 +424,7 @@ const StudentApplications = () => {
                     <div className="bg-white border rounded-2xl p-4 shadow-sm hover:shadow-md transition-shadow">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-sm font-bold text-gray-900">{round.roundName || `Round ${round.round + 1}`}</span>
-                        <span className={`text-[10px] font-bold uppercase tracking-tighter px-2 py-0.5 rounded-full ${round.status === 'passed' ? 'bg-green-100 text-green-700' :
+                        <span className={`text-xs font-bold capitalize px-2 py-0.5 rounded-full ${round.status === 'passed' ? 'bg-green-100 text-green-700' :
                           round.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
                           }`}>{round.status}</span>
                       </div>

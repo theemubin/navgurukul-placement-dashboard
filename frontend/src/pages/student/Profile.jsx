@@ -1034,7 +1034,7 @@ const StudentProfile = () => {
             </div>
           </div>
           <div className="hidden md:block text-right">
-            <div className="text-xs text-green-600 font-medium uppercase tracking-wider mb-1">Status</div>
+            <div className="text-xs text-green-600 font-medium mb-1">Status</div>
             <div className="px-3 py-1 bg-green-200 text-green-800 rounded-full text-sm font-bold border border-green-300">
               {profile.resolvedProfile.currentStatus}
             </div>
@@ -1226,7 +1226,7 @@ const StudentProfile = () => {
                   <h3 className="text-md font-semibold flex items-center gap-2 text-green-900 mb-4">
                     <CheckCircle className="w-5 h-5" />
                     Verified Identity & Details
-                    <span className="text-[10px] bg-green-200 text-green-800 px-2 py-0.5 rounded-full uppercase">Synced from Ghar</span>
+                    <span className="text-xs bg-green-200 text-green-800 px-2 py-0.5 rounded-full">Synced from Ghar</span>
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
@@ -1280,7 +1280,7 @@ const StudentProfile = () => {
                     <div className="text-sm font-medium text-gray-700 mb-1 flex items-center justify-between">
                       Campus *
                       {profile?.resolvedProfile?.isCampusVerified && (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-green-600 bg-green-50 px-1.5 py-0.5 rounded border border-green-200 uppercase tracking-tighter">
+                        <span className="flex items-center gap-1 text-xs font-bold text-green-600 bg-green-50 px-1.5 py-0.5 rounded border border-green-200">
                           <CheckCircle className="w-2.5 h-2.5" /> Verified by Ghar
                         </span>
                       )}
@@ -1303,7 +1303,7 @@ const StudentProfile = () => {
                     <div className="text-sm font-medium text-gray-700 mb-1 flex items-center justify-between">
                       Placement Cycle & Status
                       {profile?.resolvedProfile?.isStatusVerified && (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-green-600 bg-green-50 px-1.5 py-0.5 rounded border border-green-200 uppercase tracking-tighter">
+                        <span className="flex items-center gap-1 text-xs font-bold text-green-600 bg-green-50 px-1.5 py-0.5 rounded border border-green-200">
                           <CheckCircle className="w-2.5 h-2.5" /> Verified by Ghar
                         </span>
                       )}
@@ -1319,7 +1319,7 @@ const StudentProfile = () => {
                                 <div className="flex items-center justify-between">
                                   <div>
                                     <div className="text-sm font-medium text-indigo-900">{my.name}</div>
-                                    <div className="text-[10px] text-gray-500 uppercase tracking-tighter">{my.status === 'active' ? 'Active cycle' : my.status}</div>
+                                    <div className="text-xs text-gray-500 capitalize">{my.status === 'active' ? 'Active cycle' : my.status}</div>
                                   </div>
                                 </div>
                               );
@@ -1332,7 +1332,7 @@ const StudentProfile = () => {
 
                         <div className="pt-2 mt-1 border-t border-gray-200 flex items-center justify-between">
                           <span className="text-xs font-semibold text-gray-500">Current Status:</span>
-                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full uppercase ${profile?.resolvedProfile?.currentStatus?.toLowerCase() === 'placed' ? 'bg-green-100 text-green-700' :
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full capitalize ${profile?.resolvedProfile?.currentStatus?.toLowerCase() === 'placed' ? 'bg-green-100 text-green-700' :
                             profile?.resolvedProfile?.currentStatus?.toLowerCase() === 'active' ? 'bg-blue-100 text-blue-700' :
                               'bg-gray-100 text-gray-700'
                             }`}>
@@ -2026,13 +2026,13 @@ const StudentProfile = () => {
                     <div className="flex items-center gap-2">
                       {profile?.resolvedProfile?.atCoderRating ? (
                         <div className="flex items-center gap-2 px-3 py-1 bg-orange-50 border border-orange-200 rounded-full">
-                          <span className="text-[10px] font-bold text-orange-600 uppercase">AtCoder:</span>
+                          <span className="text-xs font-bold text-orange-600">AtCoder:</span>
                           <span className="text-xs font-bold text-orange-700">{profile.resolvedProfile.atCoderRating}</span>
                           <CheckCircle className="w-3 h-3 text-green-500" />
                         </div>
                       ) : (
                         <div className="flex items-center gap-2 px-3 py-1 bg-gray-50 border border-gray-100 rounded-full" title="No rating found in Ghar Dashboard">
-                          <span className="text-[10px] font-bold text-gray-400 uppercase">AtCoder:</span>
+                          <span className="text-xs font-bold text-gray-400">AtCoder:</span>
                           <span className="text-[10px] font-medium text-gray-400 italic">Rating Not Available</span>
                         </div>
                       )}
@@ -2377,7 +2377,7 @@ const StudentProfile = () => {
                     <span className="bg-primary-100 text-primary-700 px-2 py-0.5 rounded text-xs">Required</span>
                     English Proficiency
                     {profile?.resolvedProfile?.isEnglishVerified && (
-                      <span className="flex items-center gap-1 text-[10px] font-bold text-green-600 bg-green-50 px-2 py-0.5 rounded-full border border-green-200 uppercase tracking-tighter">
+                      <span className="flex items-center gap-1 text-xs font-bold text-green-600 bg-green-50 px-2 py-0.5 rounded-full border border-green-200">
                         <CheckCircle className="w-3 h-3" /> Verified by Ghar
                       </span>
                     )}
@@ -2412,7 +2412,7 @@ const StudentProfile = () => {
                         <h3 className="font-medium text-gray-800 mb-3 flex items-center gap-2">
                           <CheckCircle className="w-4 h-4 text-green-500" />
                           Read Theory Level
-                          <span className="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full uppercase ml-auto">Verified by Ghar</span>
+                          <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full ml-auto">Verified by Ghar</span>
                         </h3>
                         <div className={`p-4 rounded-lg flex items-center justify-between border ${profile?.resolvedProfile?.readTheoryLevel ? 'bg-indigo-50/50 border-indigo-100' : 'bg-gray-50 border-gray-100'}`}>
                           <span className="text-sm text-indigo-900 font-medium">Current Average Quiz Level:</span>
@@ -2607,7 +2607,7 @@ const StudentProfile = () => {
                       </p>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {resItem.isPrimary && (
-                          <span className="bg-green-100 text-green-800 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border border-green-200">
+                          <span className="bg-green-100 text-green-800 text-xs font-semibold px-2 py-0.5 rounded-full border border-green-200">
                             Primary
                           </span>
                         )}
@@ -2674,7 +2674,7 @@ const StudentProfile = () => {
                       <p className="text-sm font-bold text-gray-900 truncate">
                         Legacy Profile Resume
                       </p>
-                      <span className="bg-green-100 text-green-800 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border border-green-200">
+                      <span className="bg-green-100 text-green-800 text-xs font-semibold px-2 py-0.5 rounded-full border border-green-200">
                         Primary
                       </span>
                     </div>

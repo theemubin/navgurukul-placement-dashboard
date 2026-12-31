@@ -340,7 +340,7 @@ const Dashboard = () => {
             <option value="week">This Week</option>
           </select>
           <Link
-            to="/students"
+            to="/portfolios"
             className="btn btn-secondary flex items-center gap-2"
             title="View student portfolios"
           >
