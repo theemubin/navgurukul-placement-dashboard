@@ -923,8 +923,13 @@ const StudentProfile = () => {
     return false;
   });
 
+  // When there is nothing to save and the profile is approved or waiting for review, the button
+  // would only repeat the status badge next to it ("Approved" twice), so it is hidden.
+  const saveButtonOnlyRepeatsStatus = !hasUnsavedChanges && !saving && !submitting
+    && ['approved', 'pending_approval'].includes(formData.profileStatus);
+
   const SectionSaveButton = ({ className = "" }) => (
-    canEdit ? (
+    canEdit && !saveButtonOnlyRepeatsStatus ? (
       <button
         form={hasUnsavedChanges ? 'profile-form' : undefined}
         type={hasUnsavedChanges ? 'submit' : 'button'}
@@ -2819,7 +2824,9 @@ const StudentProfile = () => {
                     </div>
                     {completionPercent < 100 && (
                       <p className="text-xs text-gray-500 mt-2">
-                        Complete your profile to apply for jobs
+                        {formData.profileStatus === 'approved'
+                          ? 'Your profile is approved. Filling in the rest helps you match more jobs.'
+                          : 'Complete your profile to apply for jobs'}
                       </p>
                     )}
                   </div>
