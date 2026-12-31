@@ -192,7 +192,7 @@ const StudentJobs = () => {
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
           <div>
             <div className="hidden sm:flex items-center gap-2 mb-2">
-              <div className="px-3 py-1 bg-white/20 backdrop-blur-md rounded-full text-white text-[10px] font-black uppercase tracking-widest border border-white/20">
+              <div className="px-3 py-1 bg-white/20 backdrop-blur-md rounded-full text-white text-xs font-semibold border border-white/20">
                 Opportunities
               </div>
             </div>
@@ -270,7 +270,7 @@ const StudentJobs = () => {
               <button
                 key={id}
                 onClick={() => setActiveTab(id)}
-                className={`flex items-center gap-2 whitespace-nowrap px-3 py-2 text-sm font-black uppercase tracking-widest transition-all border-b-2 ${
+                className={`flex items-center gap-2 whitespace-nowrap px-3 py-2 text-sm font-semibold transition-all border-b-2 ${
                   activeTab === id 
                   ? 'border-primary-600 text-primary-800' 
                   : 'border-transparent text-gray-400 hover:text-gray-600'
@@ -314,7 +314,7 @@ const StudentJobs = () => {
                 <Settings2 size={14} />
               </div>
               <div className="text-left">
-                <span className="text-[10px] font-black uppercase tracking-widest text-primary-600">Smart Filter</span>
+                <span className="text-xs font-semibold text-primary-600">Smart Filter</span>
                 <p className="text-xs text-gray-400 font-medium tracking-tight">
                   {filters.roleCategory ? `Currently filtered by "${filters.roleCategory}"` : 'Filter opportunities by your career preferences'}
                 </p>
@@ -460,12 +460,12 @@ const StudentJobs = () => {
                     <div className="flex-1 min-w-0">
                       <div className="hidden md:block mb-1">
                         <div className="flex items-center gap-2 mb-1">
-                           <span className="text-[10px] font-black uppercase tracking-widest text-primary-500">{job.jobType.replace('_', ' ')}</span>
+                           <span className="text-xs font-semibold capitalize text-primary-500">{job.jobType.replace('_', ' ')}</span>
                         </div>
                         <h3 className="text-xl font-black text-gray-900 tracking-tight group-hover:text-primary-700 transition-colors truncate">
                           {job.title}
                         </h3>
-                        <p className="text-sm font-bold text-gray-400 uppercase tracking-widest">{job.company?.name}</p>
+                        <p className="text-sm font-bold text-gray-400">{job.company?.name}</p>
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-y-3 gap-x-6 mt-4">
@@ -543,7 +543,7 @@ const StudentJobs = () => {
                        </div>
                        
                        <div className="flex items-center gap-2 text-primary-600 group-hover:translate-x-1 transition-transform">
-                          <span className="text-[10px] font-black uppercase tracking-widest hidden sm:block">View Details</span>
+                          <span className="text-xs font-semibold hidden sm:block">View Details</span>
                           <div className="w-8 h-8 rounded-full bg-primary-50 flex items-center justify-center">
                             <ChevronRight size={16} />
                           </div>

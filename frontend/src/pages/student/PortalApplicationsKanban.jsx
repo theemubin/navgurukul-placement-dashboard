@@ -50,7 +50,7 @@ const ApplicationCard = ({ application, onViewDetails, onWithdraw, formatDate })
               {application.job?.title || 'Job details unavailable'}
             </h4>
             {isInternship && (
-              <span className="shrink-0 rounded bg-purple-100 px-1.5 py-0.5 text-[9px] font-black uppercase text-purple-700">
+              <span className="shrink-0 rounded bg-purple-100 px-1.5 py-0.5 text-xs font-semibold text-purple-700">
                 Intern
               </span>
             )}

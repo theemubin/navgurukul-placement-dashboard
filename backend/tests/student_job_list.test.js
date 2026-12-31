@@ -2,7 +2,8 @@
 //  - a job saved without a campus or house list (older or imported jobs) is open to everyone and
 //    shows in the list and in Matching (it used to be hidden: `$size: 0` doesn't match a missing field);
 //  - campus- and house-restricted jobs still show only to those students;
-//  - Active holds running jobs; a finished job goes to Past even before its deadline.
+//  - Active holds running jobs; a finished job goes to Past even before its deadline;
+//  - campus and female-only rules block both Apply and Show Interest on the server (no waiver).
 // Runs against a throwaway MongoDB (in-memory, or STUDENT_JOBS_TEST_MONGO_URI if set).
 // Run: npm run test:student-jobs   (from backend/)
 
@@ -48,7 +49,9 @@ const section = (t) => say(`\n${t}`);
   const app = express();
   app.use(express.json());
   app.use('/api/jobs', require('../routes/jobs'));
+  app.use('/api/applications', require('../routes/applications'));
 
+  const RESUME = 'https://files.test.local/cv.pdf';
   const [jashpur, pune] = await Campus.create([{ name: 'Jashpur', code: 'JSP' }, { name: 'Pune', code: 'PUN' }]);
   const coordinator = await User.create({
     email: 'coord@test.local', password: 'password123', authProvider: 'local', isActive: true,
@@ -57,7 +60,13 @@ const section = (t) => say(`\n${t}`);
   const student = await User.create({
     email: 'stu@test.local', password: 'password123', authProvider: 'local', isActive: true,
     role: 'student', firstName: 'Sam', lastName: 'S', campus: jashpur._id,
-    studentProfile: { profileStatus: 'approved', houseName: 'Bageshree' }
+    gender: 'male',
+    studentProfile: { profileStatus: 'approved', houseName: 'Bageshree', resume: RESUME, resumes: [{ resume: RESUME, fileName: 'CV', isPrimary: true }] }
+  });
+  const female = await User.create({
+    email: 'fem@test.local', password: 'password123', authProvider: 'local', isActive: true,
+    role: 'student', firstName: 'Fia', lastName: 'F', campus: jashpur._id, gender: 'female',
+    studentProfile: { profileStatus: 'approved', houseName: 'Bageshree', resume: RESUME, resumes: [{ resume: RESUME, fileName: 'CV', isPrimary: true }] }
   });
   const as = (u) => ({ Authorization: `Bearer ${jwt.sign({ userId: String(u._id) }, process.env.JWT_SECRET)}` });
 
@@ -106,6 +115,27 @@ const section = (t) => say(`\n${t}`);
   const matching = titles(res);
   check('job without lists appears in Matching', matching.includes('Legacy no lists'), matching.join(', '));
   check('other campus not in Matching', !matching.includes('Pune only'));
+
+  section('Campus and female-only rules (no waiver)');
+  const femaleOnly = await Job.create(base('Female only role', { eligibility: { femaleOnly: true } }));
+  const puneJob = await Job.findOne({ title: 'Pune only' });
+  const openJob = await Job.findOne({ title: 'Open to all' });
+  const REASON = 'I have built two dashboards in my projects and I am practising SQL daily to close the gap.';
+  const apply = (u, job) => request(app).post('/api/applications').set(as(u)).send({ jobId: String(job._id), resume: RESUME });
+  const interest = (u, job) => request(app).post(`/api/jobs/${job._id}/interest`).set(as(u)).send({ reason: REASON, resume: RESUME });
+
+  res = await apply(student, femaleOnly);
+  check('male student cannot apply to a female-only job', res.status === 403 && res.body.code === 'not_eligible_gender', `${res.status} ${JSON.stringify(res.body)}`);
+  res = await interest(student, femaleOnly);
+  check('male student cannot show interest in a female-only job', res.status === 403 && res.body.code === 'not_eligible_gender', `${res.status} ${JSON.stringify(res.body)}`);
+  res = await apply(student, puneJob);
+  check('other-campus job: apply refused', res.status === 403 && res.body.code === 'not_eligible_campus', `${res.status} ${JSON.stringify(res.body)}`);
+  res = await interest(student, puneJob);
+  check('other-campus job: interest refused', res.status === 403 && res.body.code === 'not_eligible_campus', `${res.status} ${JSON.stringify(res.body)}`);
+  res = await apply(female, femaleOnly);
+  check('female student can apply to a female-only job', res.status === 201 || res.status === 200, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await apply(student, openJob);
+  check('open job: apply still works', res.status === 201 || res.status === 200, `${res.status} ${JSON.stringify(res.body)}`);
 
   say(`\n${passed} passed, ${failed} failed`);
   await mongoose.disconnect();

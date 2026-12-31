@@ -187,7 +187,7 @@ const StudentDashboard = () => {
         
         <div className="relative z-10 flex flex-col justify-between gap-4 sm:gap-6 md:flex-row md:items-center">
           <div className="space-y-3">
-            <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-primary-200 backdrop-blur-md sm:inline-flex">
+            <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3 py-1.5 text-xs font-semibold text-primary-200 backdrop-blur-md sm:inline-flex">
               <TrendingUp size={12} /> Live Dashboard
             </div>
             <div>
@@ -232,15 +232,15 @@ const StudentDashboard = () => {
                      </div>
                      <div>
                         <h3 className="text-xl font-black text-gray-900 tracking-tight">Placement Readiness</h3>
-                        <p className="text-sm font-medium text-gray-400 uppercase tracking-widest">{jobReadiness.school}</p>
+                        <p className="text-sm font-medium text-gray-400">{jobReadiness.school}</p>
                      </div>
                   </div>
                   {jobReadiness.progress.isJobReady ? (
-                    <div className="px-4 py-2 bg-green-50 text-green-700 rounded-full text-[10px] font-black uppercase tracking-widest border border-green-100">
+                    <div className="px-4 py-2 bg-green-50 text-green-700 rounded-full text-xs font-semibold border border-green-100">
                       Approved for Placement
                     </div>
                   ) : (
-                    <div className="px-4 py-2 bg-primary-50 text-primary-700 rounded-full text-[10px] font-black uppercase tracking-widest border border-primary-100">
+                    <div className="px-4 py-2 bg-primary-50 text-primary-700 rounded-full text-xs font-semibold border border-primary-100">
                       Training Phase
                     </div>
                   )}
@@ -289,7 +289,7 @@ const StudentDashboard = () => {
                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4 transition-transform group-hover:scale-110">
                   <FileText size={20} />
                </div>
-               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Apps</p>
+               <p className="text-xs font-semibold text-gray-400 mb-1">Apps</p>
                <h4 className="text-3xl font-black text-gray-900">{stats?.totalApplications || 0}</h4>
             </Link>
             <Link 
@@ -299,7 +299,7 @@ const StudentDashboard = () => {
                <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center mb-4 transition-transform group-hover:scale-110">
                   <Heart size={20} />
                </div>
-               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Interested</p>
+               <p className="text-xs font-semibold text-gray-400 mb-1">Interested</p>
                <h4 className="text-3xl font-black text-gray-900">{stats?.interested || 0}</h4>
             </Link>
             <Link 
@@ -309,7 +309,7 @@ const StudentDashboard = () => {
                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 transition-transform group-hover:scale-110">
                   <Clock size={20} />
                </div>
-               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">In Process</p>
+               <p className="text-xs font-semibold text-gray-400 mb-1">In Process</p>
                <h4 className="text-3xl font-black text-gray-900">{stats?.inProgress || 0}</h4>
             </Link>
             <Link 
@@ -319,7 +319,7 @@ const StudentDashboard = () => {
                <div className="w-10 h-10 rounded-xl bg-green-50 text-green-600 flex items-center justify-center mb-4 transition-transform group-hover:scale-110">
                   <CheckCircle size={20} />
                </div>
-               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Selected</p>
+               <p className="text-xs font-semibold text-gray-400 mb-1">Selected</p>
                <h4 className="text-3xl font-black text-gray-900">{stats?.selected || 0}</h4>
             </Link>
             <Link 
@@ -329,7 +329,7 @@ const StudentDashboard = () => {
                <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4 transition-transform group-hover:scale-110">
                   <XCircle size={20} />
                </div>
-               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Rejected</p>
+               <p className="text-xs font-semibold text-gray-400 mb-1">Rejected</p>
                <h4 className="text-3xl font-black text-gray-900">{stats?.rejected || 0}</h4>
             </Link>
           </div>
@@ -378,7 +378,7 @@ const StudentDashboard = () => {
                          </div>
                         <div className="min-w-0">
                           <p className="font-black text-gray-900 truncate leading-tight">{app.job?.title}</p>
-                          <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mt-0.5">{app.job?.company?.name}</p>
+                          <p className="text-xs font-bold text-gray-400 mt-0.5">{app.job?.company?.name}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-4">
@@ -398,7 +398,7 @@ const StudentDashboard = () => {
                   </p>
                   <Link 
                     to="/student/jobs" 
-                    className="mt-6 font-black text-xs uppercase tracking-widest text-primary-600 hover:text-primary-700 underline underline-offset-4"
+                    className="mt-6 font-semibold text-xs text-primary-600 hover:text-primary-700 underline underline-offset-4"
                   >
                     Explore Job Feed
                   </Link>
@@ -420,7 +420,7 @@ const StudentDashboard = () => {
                  <p className="text-green-100 font-medium text-sm mt-3 opacity-80 leading-relaxed">
                    Unlock better job matches by keeping your skills and certifications updated.
                  </p>
-                 <div className="flex items-center gap-2 mt-8 font-black text-xs uppercase tracking-[0.2em]">
+                 <div className="flex items-center gap-2 mt-8 font-semibold text-xs">
                     Update Now <ArrowRight size={14} className="group-hover:translate-x-2 transition-transform" />
                  </div>
               </div>
@@ -436,7 +436,7 @@ const StudentDashboard = () => {
                 <p className="text-purple-100 font-medium text-sm mt-3 opacity-80 leading-relaxed">
                   Browse student portfolios and discover peer project highlights.
                 </p>
-                <div className="flex items-center gap-2 mt-8 font-black text-xs uppercase tracking-[0.2em]">
+                <div className="flex items-center gap-2 mt-8 font-semibold text-xs">
                   Browse Portfolios <ArrowRight size={14} className="group-hover:translate-x-2 transition-transform" />
                 </div>
               </div>
@@ -454,7 +454,7 @@ const StudentDashboard = () => {
               <div className="mt-8 pt-8 border-t border-gray-50 flex items-center justify-between">
                  <div>
                     <p className="text-2xl font-black text-gray-900">{stats?.paidProjects || stats?.paidProjectsCount || 0}</p>
-                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Available Projects</p>
+                    <p className="text-xs font-semibold text-gray-400">Available Projects</p>
                  </div>
                  <Link to="/student/jobs?type=paid_project" className="p-3 bg-teal-50 text-teal-600 rounded-xl hover:bg-teal-600 hover:text-white transition-all">
                     <ArrowRight size={18} />
@@ -472,7 +472,7 @@ const StudentDashboard = () => {
                 <p className="text-indigo-100 font-medium text-sm mt-3 opacity-80 leading-relaxed">
                  Upload offer letters, salary slips, and internship documents from one place.
                 </p>
-                <div className="flex items-center gap-2 mt-8 font-black text-xs uppercase tracking-[0.2em]">
+                <div className="flex items-center gap-2 mt-8 font-semibold text-xs">
                   Open Tracking <ArrowRight size={14} className="group-hover:translate-x-2 transition-transform" />
                 </div>
               </div>
@@ -483,7 +483,7 @@ const StudentDashboard = () => {
                  <div className="w-10 h-10 rounded-xl bg-white border border-primary-100 flex items-center justify-center text-primary-600 shadow-sm">
                     <AlertTriangle size={18} />
                  </div>
-                 <h4 className="font-black text-primary-900 text-sm tracking-tight uppercase">Platform Tip</h4>
+                 <h4 className="font-black text-primary-900 text-sm tracking-tight">Platform Tip</h4>
               </div>
               <p className="text-primary-800/70 font-medium text-sm leading-relaxed relative z-10">
                  Did you know? Students who update their profile every 30 days are <span className="text-primary-900 font-black">2.5x more likely</span> to get shortlisted by premium startups.

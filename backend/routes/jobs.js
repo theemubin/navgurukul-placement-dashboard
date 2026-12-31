@@ -5,6 +5,7 @@ const Job = require('../models/Job');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
 const { newAnnouncementId, syncJobAnnouncementsSafely } = require('../services/jobAnnouncementService');
+const { hardEligibilityBlock } = require('../services/hardEligibility');
 const { CANCELLED_STATUS, FINISHED_JOB_STATUSES, isFinishedJobStatus, getClosureOptions, closureStatusError } = require('../utils/jobStatus');
 const Settings = require('../models/Settings');
 const Skill = require('../models/Skill');
@@ -2021,6 +2022,12 @@ router.post('/:id/interest', auth, authorize('student'), [
     const student = await User.findById(req.userId)
       .populate('studentProfile.skills.skill')
       .populate('campus');
+
+    // Campus and female-only rules can never be waived, not even by the Campus PoC
+    const hardBlock = hardEligibilityBlock(student, job);
+    if (hardBlock) {
+      return res.status(403).json({ message: hardBlock.message, code: `not_eligible_${hardBlock.code}` });
+    }
 
     const chosenResume = interestService.resolveStudentResume(student, resume);
     if (!chosenResume || !chosenResume.url) {

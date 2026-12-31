@@ -527,11 +527,11 @@ function JobReadiness() {
                       <div>
                         {criterion.selfReportedValue && (
                           <div className="mb-4 p-4 bg-white rounded-xl border-2 border-gray-100 shadow-sm">
-                            <p className="text-xs text-gray-500 font-bold mb-2 uppercase tracking-wide">📝 Your Response</p>
+                            <p className="text-xs text-gray-500 font-bold mb-2">📝 Your Response</p>
                             <p className="text-sm text-gray-900 font-medium">{criterion.selfReportedValue}</p>
                             {criterion.notes && (
                               <div className="mt-3 pt-3 border-t border-gray-100">
-                                <p className="text-xs text-gray-500 font-bold mb-1 uppercase tracking-wide">Your Reflection</p>
+                                <p className="text-xs text-gray-500 font-bold mb-1">Your Reflection</p>
                                 <p className="text-sm text-gray-700 italic">{criterion.notes}</p>
                               </div>
                             )}
