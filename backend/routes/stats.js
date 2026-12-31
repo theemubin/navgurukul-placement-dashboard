@@ -1,4 +1,5 @@
 const express = require('express');
+const { campusEligibilityFilter } = require('../utils/campusEligibility');
 const router = express.Router();
 const User = require('../models/User');
 const Job = require('../models/Job');
@@ -1358,10 +1359,8 @@ router.get('/campus-poc/eligible-jobs', auth, authorize('campus_poc'), cacheMidd
     const liteSummary = summary === 'lite';
     const query = {
       status: { $in: activeStatuses },
-      $or: [
-        { 'eligibility.campuses': { $size: 0 } },  // Open for all campuses
-        { 'eligibility.campuses': { $in: campusIds } }       // Specifically includes any of managed campuses
-      ]
+      // Open to all campuses, or to any of the managed campuses
+      ...campusEligibilityFilter(campusIds)
     };
 
     if (cycleId) {

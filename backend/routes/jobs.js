@@ -16,6 +16,7 @@ const { cacheMiddleware, invalidateCache } = require('../middleware/cache');
 const AIService = require('../services/aiService');
 const { resolveAIKeysForUser } = require('../utils/aiKeyResolver');
 const { calculateMatch, getJobsWithMatch } = require('../services/matchService');
+const { campusEligibilityFilter, houseEligibilityFilter } = require('../utils/campusEligibility');
 const discordService = require('../services/discordService');
 const interestService = require('../services/interestRequestService');
 const { notifyStudentsOfNewJob, notifyApplicantsOfJobStatus } = require('../services/jobNotificationService');
@@ -410,36 +411,32 @@ router.get('/', auth, cacheMiddleware({ type: 'jobs', keyPrefix: 'jobs' }), asyn
         .map(stage => stage.id);
       const studentVisibleStatuses = [...visibleStages, 'active'];
 
-      query.status = { $in: studentVisibleStatuses };
       const startOfToday = new Date();
       startOfToday.setHours(0, 0, 0, 0);
 
+      // Active: running jobs whose deadline hasn't passed. Past: deadline passed, or the job is
+      // finished (cancelled, filled, closed) even if its deadline is still ahead, so finished jobs
+      // no longer show under Active.
+      const finishedVisible = studentVisibleStatuses.filter((s) => FINISHED_JOB_STATUSES.includes(s));
+      const runningVisible = studentVisibleStatuses.filter((s) => !FINISHED_JOB_STATUSES.includes(s));
+      let pastOrFinishedFilter = null;
       if (req.query.past !== 'true') {
+        query.status = { $in: runningVisible };
         query.applicationDeadline = { $gte: startOfToday };
       } else {
-        query.applicationDeadline = { $lt: startOfToday };
+        query.status = { $in: studentVisibleStatuses };
+        pastOrFinishedFilter = {
+          $or: [
+            { applicationDeadline: { $lt: startOfToday } },
+            { status: { $in: finishedVisible } }
+          ]
+        };
       }
 
-      const campusFilter = req.user.campus ? {
-        $or: [
-          { 'eligibility.campuses': { $size: 0 } },
-          { 'eligibility.campuses': req.user.campus }
-        ]
-      } : null;
+      const campusFilter = req.user.campus ? campusEligibilityFilter(req.user.campus) : null;
 
-      const studentHouse = req.user.studentProfile?.houseName;
-      const houseFilter = {
-        $or: [
-          { 'eligibility.houses': { $size: 0 } },
-          ...(studentHouse ? [{ 'eligibility.houses': studentHouse }] : [])
-        ]
-      };
-
-      if (campusFilter) {
-        query.$and = [campusFilter, houseFilter];
-      } else {
-        query.$or = houseFilter.$or;
-      }
+      const houseFilter = houseEligibilityFilter(req.user.studentProfile?.houseName);
+      query.$and = [campusFilter, houseFilter, pastOrFinishedFilter].filter(Boolean);
     } else {
       if (status) query.status = status;
     }
@@ -653,10 +650,7 @@ router.get('/matching', auth, authorize('student'), cacheMiddleware({ type: 'job
     const jobs = await Job.find({
       status: { $in: studentVisibleStatuses },
       applicationDeadline: { $gte: startOfToday },
-      $or: [
-        { 'eligibility.campuses': { $size: 0 } },
-        { 'eligibility.campuses': student.campus?._id }
-      ]
+      ...campusEligibilityFilter(student.campus?._id)
     })
       .populate('requiredSkills.skill')
       .populate('eligibility.campuses', 'name')

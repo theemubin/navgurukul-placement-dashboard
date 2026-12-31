@@ -123,9 +123,12 @@ const ApplicationCard = ({ application, onViewDetails, onWithdraw, formatDate })
 
 const PortalApplicationsKanban = ({ applications, onViewDetails, onWithdraw, formatDate, stageFilter = 'all' }) => {
   const stageForApplication = (application) => STAGE_BY_STATUS[application.status];
-  // A status filter narrows the board to that one column instead of leaving the rest empty.
+  // A status filter narrows the board to that one column. With "All", only columns that hold
+  // applications are shown: a row of empty columns hid the student's only application
+  // (for example a Rejected one) off-screen to the right. The pills above still show every count.
+  const usedStageIds = new Set(applications.map(stageForApplication));
   const visibleStages = stageFilter === 'all'
-    ? STAGES
+    ? (usedStageIds.size > 0 ? STAGES.filter((stage) => usedStageIds.has(stage.id)) : STAGES)
     : STAGES.filter((stage) => stage.id === stageFilter);
 
   return (

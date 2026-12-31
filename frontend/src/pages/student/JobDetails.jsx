@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { jobAPI, applicationAPI, authAPI, questionAPI, jobReadinessAPI, statsAPI, publicAPI, resolveResumeUrl } from '../../services/api';
+import { jobAPI, applicationAPI, authAPI, questionAPI, jobReadinessAPI, statsAPI, publicAPI, settingsAPI, resolveResumeUrl } from '../../services/api';
+import JobStatusBadge from '../../components/student/JobStatusBadge';
+import StickyApplyBar from '../../components/student/StickyApplyBar';
 import { LoadingSpinner, StatusBadge, Modal, LiveTimer } from '../../components/common/UIComponents';
 import {
   ArrowLeft, Briefcase, MapPin, IndianRupee, Calendar, Clock,
@@ -78,6 +80,13 @@ const JobDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [job, setJob] = useState(null);
+  const [pipelineStages, setPipelineStages] = useState([]);
+  const applyActionRef = useRef(null);
+  useEffect(() => {
+    settingsAPI.getPipelineStages()
+      .then((res) => setPipelineStages(res.data?.data || []))
+      .catch(() => {});
+  }, []);
   const [matchDetails, setMatchDetails] = useState(null);
   const [matchLoading, setMatchLoading] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -480,7 +489,7 @@ const JobDetails = () => {
   const isDeadlinePassed = !!job.applicationDeadline && new Date(job.applicationDeadline) < new Date();
 
   const renderContent = () => (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-6 animate-fadeIn pb-20 md:pb-0">
       {/* Back Button */}
       <button
         onClick={handleBack}
@@ -542,7 +551,7 @@ const JobDetails = () => {
           </div>
 
           <div className="flex flex-col items-end gap-2">
-            <StatusBadge status={job.status} />
+            <JobStatusBadge status={job.status} stages={pipelineStages} />
             <StatusBadge status={job.jobType} />
             {job.eligibility?.femaleOnly && (
               <span className="bg-pink-100 text-pink-700 px-2 py-1 rounded text-xs font-medium">
@@ -673,7 +682,7 @@ const JobDetails = () => {
                       You withdrew your interest request for this job. You can submit it again while applications are open.
                     </div>
                   )}
-                <div className="flex gap-3">
+                <div className="flex gap-3" ref={applyActionRef}>
                   {(() => {
                     const studentPct = readiness?.readinessPercentage || 0;
                     const requirement = job.eligibility?.readinessRequirement || 'no';
@@ -817,14 +826,19 @@ const JobDetails = () => {
               {/* Breakdown */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 text-center">
                 <div className="p-3 bg-white rounded-xl border border-blue-100 shadow-sm">
-                  <div className="text-lg font-bold text-blue-600">
-                    {matchDetails.breakdown?.skills?.matched || 0}/{matchDetails.breakdown?.skills?.required || 0}
+                  {/* "0/0" read as a failure; say plainly when the job lists no skills or rules */}
+                  <div className={matchDetails.breakdown?.skills?.required ? 'text-lg font-bold text-blue-600' : 'text-sm font-semibold text-gray-500 py-1'}>
+                    {matchDetails.breakdown?.skills?.required
+                      ? `${matchDetails.breakdown.skills.matched || 0}/${matchDetails.breakdown.skills.required}`
+                      : 'No skills listed'}
                   </div>
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">Skills Match</p>
                 </div>
                 <div className="p-3 bg-white rounded-xl border border-green-100 shadow-sm">
-                  <div className="text-lg font-bold text-green-600">
-                    {matchDetails.breakdown?.eligibility?.passed || 0}/{matchDetails.breakdown?.eligibility?.total || 0}
+                  <div className={matchDetails.breakdown?.eligibility?.total ? 'text-lg font-bold text-green-600' : 'text-sm font-semibold text-gray-500 py-1'}>
+                    {matchDetails.breakdown?.eligibility?.total
+                      ? `${matchDetails.breakdown.eligibility.passed || 0}/${matchDetails.breakdown.eligibility.total}`
+                      : 'Open to all'}
                   </div>
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">Eligibility</p>
                 </div>
@@ -1139,8 +1153,8 @@ const JobDetails = () => {
 
         {/* Sidebar */}
         <div className="space-y-6">
-          {/* Required Skills */}
-          <div className="card">
+          {/* Required Skills (hidden when the job lists none, instead of an empty card) */}
+          {job.requiredSkills?.length > 0 && <div className="card">
             <h2 className="text-lg font-semibold mb-4">Required Skills</h2>
             <div className="space-y-3">
               {job.requiredSkills?.map((s) => {
@@ -1191,7 +1205,7 @@ const JobDetails = () => {
                 );
               })}
             </div>
-          </div>
+          </div>}
 
           {/* Eligibility */}
           <div className="card">
@@ -1308,6 +1322,9 @@ const JobDetails = () => {
       </div>
 
       {/* Apply Modal */}
+      {/* Phones: keep Apply / Show Interest reachable while reading the job */}
+      {user?.role === 'student' && <StickyApplyBar targetRef={applyActionRef} />}
+
       {showApplyModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 overflow-y-auto">
           <div className="bg-white rounded-lg p-6 max-w-lg w-full mx-4 my-8 animate-fadeIn max-h-[90vh] overflow-y-auto">

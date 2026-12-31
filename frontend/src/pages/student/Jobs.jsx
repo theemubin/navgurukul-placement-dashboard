@@ -9,24 +9,10 @@ import {
   Settings2, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import JobStatusBadge from '../../components/student/JobStatusBadge';
 import { formatDisplayDate } from '../../utils/dateFormat';
 
 // Color variant mapping for stage colors
-const COLOR_VARIANTS = {
-  gray: 'default', yellow: 'warning', green: 'success',
-  orange: 'warning', blue: 'info', red: 'danger',
-  purple: 'primary', pink: 'primary', indigo: 'info'
-};
-
-// Dynamic Job Status Badge that uses pipeline stages
-const JobStatusBadge = ({ status, stages }) => {
-  const stage = stages.find(s => s.id === status);
-  if (!stage || !stage.visibleToStudents) return null;
-  const variant = COLOR_VARIANTS[stage.color] || 'default';
-  const label = stage.studentLabel || stage.label;
-  return <Badge variant={variant} className="flex items-center gap-1">{label}</Badge>;
-};
-
 const StudentJobs = () => {
   const { user } = useAuth();
   const [jobs, setJobs] = useState([]);
@@ -197,28 +183,28 @@ const StudentJobs = () => {
     : activeCategory === 'internships' ? 'Internships' : 'Paid Projects';
 
   return (
-    <div className="max-w-[1200px] mx-auto space-y-8 animate-fadeIn pb-12">
+    <div className="max-w-[1200px] mx-auto space-y-5 sm:space-y-8 animate-fadeIn pb-12">
       {/* ── Top Header Section ── */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary-600 to-primary-800 p-8 shadow-2xl shadow-primary-200">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary-600 to-primary-800 p-5 sm:p-8 shadow-2xl shadow-primary-200">
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full -translate-y-1/2 translate-x-1/2 blur-3xl" />
         <div className="absolute bottom-0 left-0 w-32 h-32 bg-primary-400/20 rounded-full translate-y-1/2 -translate-x-1/2 blur-2xl" />
         
-        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
           <div>
-            <div className="flex items-center gap-2 mb-2">
+            <div className="hidden sm:flex items-center gap-2 mb-2">
               <div className="px-3 py-1 bg-white/20 backdrop-blur-md rounded-full text-white text-[10px] font-black uppercase tracking-widest border border-white/20">
                 Opportunities
               </div>
             </div>
-            <h1 className="text-3xl md:text-4xl font-black text-white tracking-tight">
+            <h1 className="text-2xl md:text-4xl font-black text-white tracking-tight">
               Job Listings
             </h1>
             <div className="flex items-center gap-3">
-              <p className="text-primary-100/80 text-sm mt-2 max-w-md font-medium leading-relaxed">
+              <p className="hidden sm:block text-primary-100/80 text-sm mt-2 max-w-md font-medium leading-relaxed">
                 Discover your next career move across our network of verified hiring partners.
               </p>
               <div className="mt-2">
-                <span className="inline-flex items-center bg-white/20 text-white px-3 py-1 rounded-full text-sm font-bold border border-white/20">
+                <span className="inline-flex items-center whitespace-nowrap bg-white/20 text-white px-3 py-1 rounded-full text-sm font-bold border border-white/20">
                   Eligible: {eligibleCount}
                 </span>
               </div>
@@ -235,7 +221,7 @@ const StudentJobs = () => {
                 placeholder={`Search ${categoryLabel.toLowerCase()}…`}
                 defaultValue={filters.search}
                 onChange={handleSearchChange}
-                className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-white/30 focus:bg-white/20 transition-all text-sm font-medium"
+                className="w-full pl-11 pr-10 py-3 sm:py-3.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-white placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-white/30 focus:bg-white/20 transition-all text-sm font-medium"
               />
               {filters.search && (
                 <button
