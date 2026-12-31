@@ -420,7 +420,7 @@ const StudentDashboard = () => {
                 ...(paidProjectsCount > 0
                   ? [{ to: '/student/jobs?type=paid_project', icon: DollarSign, title: `${paidProjectsCount} paid ${paidProjectsCount === 1 ? 'project' : 'projects'} open`, text: 'Part-time work you can do alongside your course.' }]
                   : []),
-                { to: '/students', icon: Eye, title: 'See other students\' portfolios', text: 'Ideas for your own projects.' },
+                { to: '/portfolios', icon: Eye, title: 'See other students\' portfolios', text: 'Ideas for your own projects.' },
                 { to: '/student/post-placement', icon: ShieldCheck, title: 'Placed? Add your documents', text: 'Offer letter, salary slips and internship papers.' }
               ].map(({ to, icon: Icon, title, text }) => (
                 <li key={to}>
